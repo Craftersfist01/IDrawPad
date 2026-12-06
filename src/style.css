@@ -9,12 +9,10 @@
 .capture-stage{position:relative;height:125px;border-radius:8px;overflow:hidden;background:#111214}
 .capture-stage .capture-preview{height:100%}
 .capture-stage .capture-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111214;z-index:2}
-.region-overlay{position:absolute;inset:0;z-index:3;cursor:crosshair;touch-action:none;background:#0002}
-.region-overlay[hidden]{display:none}
-.region-overlay>span{position:absolute;left:8px;bottom:7px;padding:4px 6px;border-radius:4px;background:#111d;color:#e9f4e1;font-size:8px;pointer-events:none}
-.region-rect{position:absolute;border:1px solid #c8ff9c;background:#a9e77d33;box-shadow:0 0 0 9999px #0005;pointer-events:none}
 .region-actions{display:flex;gap:8px}
 .region-button{margin-top:8px;height:32px;flex:1;cursor:pointer;color:#c6c8ce;background:#27292f;border:1px solid #3b3d45}
+.region-button:hover:not(:disabled){border-color:#a9e77d;color:#f1f1f3}
+.region-button:disabled{opacity:.65;cursor:wait}
 .region-button[hidden]{display:none}
 
 .server-details{gap:8px;padding:12px}

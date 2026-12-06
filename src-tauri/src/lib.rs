@@ -2,11 +2,14 @@
 mod capture;
 #[cfg(target_os = "windows")]
 mod input;
+#[cfg(target_os = "windows")]
+mod region_selector;
 mod connection;
 
 #[cfg(target_os = "windows")]
 use capture::{
-    capture_snapshot, set_capture_region, start_live_capture, stop_live_capture,
+    capture_snapshot, select_capture_region, set_capture_region, start_live_capture,
+    stop_live_capture,
 };
 
 #[cfg(not(target_os = "windows"))]
@@ -31,6 +34,12 @@ fn stop_live_capture() -> Result<(), String> {
 #[tauri::command]
 fn set_capture_region() -> Result<(), String> {
     Err("Die Bildschirmaufnahme ist derzeit nur unter Windows verfügbar.".into())
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn select_capture_region() -> Result<Option<serde_json::Value>, String> {
+    Err("Die Bildschirmbereichsauswahl ist derzeit nur unter Windows verfügbar.".into())
 }
 
 #[tauri::command]
@@ -87,10 +96,11 @@ fn release_pointer() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(connection::ConnectionServer::default())
         .invoke_handler(tauri::generate_handler![
             capture_snapshot,
+            select_capture_region,
             start_live_capture,
             stop_live_capture,
             set_capture_region,
@@ -103,6 +113,20 @@ pub fn run() {
             inject_pointer,
             release_pointer
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running IDrawPad");
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            region_selector::start_hotkey(app.handle().clone())
+                .map_err(std::io::Error::other)?;
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building IDrawPad");
+    app.run(|_, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            #[cfg(target_os = "windows")]
+            if let Err(error) = region_selector::stop_hotkey() {
+                eprintln!("{error}");
+            }
+        }
+    });
 }

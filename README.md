@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype. The Windows desktop app uses the native Windows Graphics Capture picker for continuous screen or window capture (up to 30 FPS), live preview, start/stop controls, and rectangular cropping. A local pairing server serves the tablet page and requires a temporary six-digit code plus explicit approval on the PC; failed codes are limited to five attempts per client IP per minute. The desktop streams the capture preview to the tablet over a direct WebRTC video track and receives ordered pointer events over a separate data channel. No STUN/TURN relay or cloud service is configured.
+Early prototype. The Windows desktop app uses the native Windows Graphics Capture picker for continuous screen or window capture (up to 30 FPS), live preview, start/stop controls, and rectangular cropping. The native desktop selection overlay is started with F6 or the in-app **Bereich auswählen** button; it dims the virtual desktop, supports Escape to cancel, and crops the existing capture stream without restarting capture or interrupting tablet pairing. Selection is constrained to the currently selected capture target, including monitors positioned at negative virtual-desktop coordinates. A local pairing server serves the tablet page and requires a temporary six-digit code plus explicit approval on the PC; failed codes are limited to five attempts per client IP per minute. The desktop streams the capture preview to the tablet over a direct WebRTC video track and receives ordered pointer events over a separate data channel. No STUN/TURN relay or cloud service is configured.
 
 On Windows, stylus pressure, tilt, barrel button, rotation, and eraser state are passed to synthetic pen input where supported. A mouse fallback is used when synthetic pen injection is unavailable, without pressure, tilt, or eraser semantics. Coalesced pointer samples are forwarded in order, touch input is ignored while the pen is in contact, and input releases are serialized on disconnect to avoid leaving contact active. The tablet provides an immediate ghost-stroke preview and two-finger pan/zoom/rotation; pixel-level reconciliation with the desktop image is still planned.
 
@@ -67,18 +67,21 @@ Completed:
 - Direct WebRTC video track from the desktop to the tablet.
 
 Remaining:
-1. Validate target-aware coordinate mapping on mixed-DPI multi-monitor setups and unusual window types.
+1. Validate target-aware coordinate mapping and native selection accuracy on mixed-DPI multi-monitor setups and unusual window types; selections currently cannot span multiple capture targets.
 2. Add pixel-level ghost-stroke reconciliation against the returning desktop image and tune input latency.
 3. Add network diagnostics and optional relay support for networks that block direct peers.
 4. Code-sign the Windows installer for public distribution.
 
 ## Manual stylus validation
 
-1. Start a Windows capture and select the monitor, window or cropped region to draw into.
-2. Start the local connection, open the shown address on the tablet and pair with the six-digit code.
-3. Approve the tablet on the PC and wait until both live video and stylus input are connected.
-4. Open a drawing application on the selected PC target and test contact, slow/fast strokes, pressure variation, tilt, barrel button and eraser mode.
-5. Test two-finger pan/zoom/rotation, pen-to-finger transitions, tablet sleep/wake, browser tab changes and disconnects to confirm that contact is always released.
+1. Start a Windows capture and select a monitor or window.
+2. Start selection from the **Bereich auswählen** button and F6; test drags in all four directions, the live size label, ESC cancellation and selecting again.
+3. Confirm the capture preview and tablet video show only the selected crop, and that changing or cancelling the crop does not interrupt an existing pairing.
+4. Repeat on each monitor, including displays positioned left/above the primary screen and mixed-DPI displays.
+5. Start the local connection, open the shown address on the tablet and pair with the six-digit code.
+6. Approve the tablet on the PC and wait until both live video and stylus input are connected.
+7. Open a drawing application on the selected PC target and test contact, slow/fast strokes, pressure variation, tilt, barrel button and eraser mode.
+8. Test two-finger pan/zoom/rotation, pen-to-finger transitions, tablet sleep/wake, browser tab changes and disconnects to confirm that contact is always released.
 
 The automated CI checks compile the frontend and Windows native backend. Real Apple Pencil/iPad hardware behavior, pressure curves, tilt interpretation and mixed-DPI multi-monitor accuracy still require physical-device validation. Windows mouse fallback cannot emulate pressure, tilt or eraser behavior.
 
