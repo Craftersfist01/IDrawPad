@@ -59,7 +59,7 @@ pub struct ConnectionServer {
 struct RunningServer {
     info: ServerInfo,
     shutdown: Option<oneshot::Sender<()>>,
-    task: JoinHandle<()>,
+    task: std::thread::JoinHandle<()>,
     inner: Arc<Mutex<PairingState>>,
 }
 
@@ -115,13 +115,19 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
         .route("/api/pair/:id", get(pairing_status))
         .route("/ws", get(websocket))
         .with_state(state);
-    let listener = TcpListener::from_std(listener).map_err(|error| error.to_string())?;
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
-    let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app)
-            .with_graceful_shutdown(async { let _ = shutdown_rx.await; })
-            .await;
-    });
+    let task = std::thread::Builder::new()
+        .name("idrawpad-local-server".into())
+        .spawn(move || {
+            let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().enable_all().build() else { return; };
+            runtime.block_on(async move {
+                let Ok(listener) = TcpListener::from_std(listener) else { return; };
+                let server = axum::serve(listener, app)
+                    .with_graceful_shutdown(async { let _ = shutdown_rx.await; });
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), server).await;
+            });
+        })
+        .map_err(|error| format!("Serverthread konnte nicht gestartet werden: {error}"))?;
 
     let info = ServerInfo {
         address: address.to_string(),
@@ -142,7 +148,7 @@ pub fn stop(server: &ConnectionServer) -> Result<(), String> {
     let mut slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
     if let Some(mut running) = slot.take() {
         if let Some(shutdown) = running.shutdown.take() { let _ = shutdown.send(()); }
-        running.task.abort();
+        let _ = running.task.join();
     }
     Ok(())
 }
