@@ -220,7 +220,7 @@ input{background:#101114;border:1px solid #41434b;color:white;padding:0 14px;fon
 button{margin-top:12px;border:0;background:#a9e77d;color:#17220f;font-weight:700}
 #state{margin-top:18px;min-height:40px;color:#b9bdc3;font-size:13px;line-height:1.5}
 #screen{display:none;position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090b;transform:translate(var(--pan-x,0px),var(--pan-y,0px)) scale(var(--zoom,1)) rotate(var(--rotation,0rad));transform-origin:50% 50%}
-#input-canvas{display:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none;z-index:2}
+#input-canvas{display:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none;z-index:2;mix-blend-mode:difference}
 #stream-status{display:none;position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 13px;border-radius:20px;background:#111214c9;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3}
 body.streaming{display:block;padding:0}body.streaming #screen,body.streaming #input-canvas,body.streaming #stream-status{display:block}body.streaming .card{display:none}
 </style>
