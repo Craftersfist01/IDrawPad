@@ -1,5 +1,7 @@
 #[cfg(target_os = "windows")]
 mod capture;
+#[cfg(target_os = "windows")]
+mod input;
 mod connection;
 
 #[cfg(target_os = "windows")]
@@ -60,6 +62,30 @@ fn reject_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: St
 fn get_connected_tablet_count(server: tauri::State<'_, connection::ConnectionServer>) -> Result<usize, String> {
     connection::connected_count(&server)
 }
+
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn inject_pointer(input: input::PointerInput) -> Result<(), String> {
+    input::inject(input)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn inject_pointer(input: serde_json::Value) -> Result<(), String> {
+    let _ = input;
+    Err("Native Eingabe ist derzeit nur unter Windows verfügbar.".into())
+}
+
+#[cfg(target_os = "windows")]
+#[tauri::command]
+fn release_pointer() {
+    input::release();
+}
+
+#[cfg(not(target_os = "windows"))]
+#[tauri::command]
+fn release_pointer() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
