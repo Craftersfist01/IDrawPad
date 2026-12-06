@@ -99,12 +99,12 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
         return Ok(running.info.clone());
     }
 
-    let listener = std::net::TcpListener::bind("0.0.0.0:0")
+    let address: IpAddr = local_ip_address::local_ip()
+        .map_err(|error| format!("Lokale Netzwerkadresse konnte nicht ermittelt werden: {error}"))?;
+    let listener = std::net::TcpListener::bind(SocketAddr::new(address, 0))
         .map_err(|error| format!("Lokaler Server konnte nicht gestartet werden: {error}"))?;
     listener.set_nonblocking(true).map_err(|error| error.to_string())?;
     let port = listener.local_addr().map_err(|error| error.to_string())?.port();
-    let address: IpAddr = local_ip_address::local_ip()
-        .map_err(|error| format!("Lokale Netzwerkadresse konnte nicht ermittelt werden: {error}"))?;
     let code = pairing_code();
     let inner = Arc::new(Mutex::new(PairingState { code: code.clone(), ..Default::default() }));
     let state = HttpState { inner: inner.clone() };
@@ -129,10 +129,14 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
         })
         .map_err(|error| format!("Serverthread konnte nicht gestartet werden: {error}"))?;
 
+    let host = match address {
+        IpAddr::V4(value) => value.to_string(),
+        IpAddr::V6(value) => format!("[{value}]"),
+    };
     let info = ServerInfo {
         address: address.to_string(),
         port,
-        url: format!("http://{address}:{port}/"),
+        url: format!("http://{host}:{port}/"),
         pairing_code: code,
     };
     *slot = Some(RunningServer {
