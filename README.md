@@ -13,7 +13,7 @@ Early prototype. The Windows desktop app includes a native Windows Graphics Capt
 - UI and tablet client: TypeScript, Vite, HTML and CSS.
 - Tablet is a full-screen browser client with no toolbars.
 - Live desktop video and tablet pointer input use separate WebRTC media/data channels.
-- The tablet renders an immediate high-contrast ghost stroke; desktop-image reconciliation is still planned.
+- The tablet renders an immediate high-contrast ghost stroke and clears it after a subsequent desktop video frame; pixel-level reconciliation is still planned.
 - One pointer draws. Two pointers pan, pinch-zoom and rotate.
 - No cloud account or remote relay is planned. Pairing is local-network only.
 
@@ -45,7 +45,7 @@ Completed:
 
 Remaining:
 1. Improve target-aware coordinate mapping for secondary monitors and captured windows; the current mapping targets the primary display.
-2. Reconcile ghost strokes against the returning desktop image and tune input latency.
+2. Add pixel-level ghost-stroke reconciliation against the returning desktop image and tune input latency.
 4. Network diagnostics and optional relay support for networks that block direct peers.
 5. Signed Windows installer and GitHub Releases.
 
