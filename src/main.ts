@@ -1,0 +1,57 @@
+import "./style.css";
+
+type Status = "offline" | "ready" | "connected";
+const app = document.querySelector<HTMLDivElement>("#app")!;
+
+app.innerHTML = `
+  <main class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">i</div><div><b>IDrawPad</b><small>WIRELESS DRAWING SURFACE</small></div></div>
+      <div class="nav-label">WORKSPACE</div>
+      <button class="nav-item active"><span class="nav-icon">▦</span> Overview</button>
+      <button class="nav-item" id="devices-nav"><span class="nav-icon">▣</span> Devices <span class="nav-count">0</span></button>
+      <div class="sidebar-bottom">
+        <div class="local-card"><span class="pulse"></span><div><b>Local mode</b><small>No cloud connection</small></div></div>
+        <div class="version">IDrawPad <span>v0.1.0 · Prototype</span></div>
+      </div>
+    </aside>
+    <section class="main">
+      <header class="topbar"><div><span class="eyebrow">YOUR WORKSPACE</span><h1>Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="status-label">Not connected</span></div></header>
+      <section class="welcome"><div><div class="eyebrow">WIRELESS DRAWING, WITHOUT THE CABLES</div><h2>Your iPad.<br><em>Your desktop.</em></h2><p>Turn your tablet into a precise wireless drawing surface for your PC.</p></div><div class="hero-art"><div class="monitor"><div class="monitor-screen"><div class="screen-window"><i></i><i></i><i></i></div><div class="screen-stroke"></div><div class="screen-stroke second"></div></div><div class="monitor-stand"></div></div><div class="tablet"><div class="tablet-screen"><div class="tablet-line"></div><div class="tablet-line two"></div></div><div class="pencil"></div></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div></section>
+      <section class="grid">
+        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><button class="primary-button" id="select-area"><span>＋</span> Select screen area</button><div class="hint" id="capture-hint">Native Windows capture is the next integration milestone.</div></article>
+        <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder"><div class="qr-lock">⌁</div><b>Waiting for desktop service</b><span>The local pairing server is not running yet.</span></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Not available yet</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server" disabled title="Implemented in a later milestone">Start local connection <span>↗</span></button><div class="hint">Pairing will require desktop approval. No cloud account.</div></article>
+      </section>
+      <section class="bottom-grid">
+        <article class="panel compact"><div class="panel-heading"><h3>Input settings</h3><span class="muted tiny">Preview</span></div><div class="setting-row"><div><b>Drawing input</b><small>One pointer draws on the PC</small></div><span class="toggle on"></span></div><div class="setting-row"><div><b>Two-finger navigation</b><small>Pan, zoom and rotate locally</small></div><span class="toggle on"></span></div><div class="setting-row"><div><b>Ghost stroke preview</b><small>Instant translucent local line</small></div><span class="toggle on"></span></div></article>
+        <article class="panel compact"><div class="panel-heading"><h3>Connection quality</h3><span class="muted tiny">Waiting for connection</span></div><div class="quality-empty"><div class="quality-icon">⌁</div><b>No active session</b><span>Latency and video statistics will appear here.</span></div></article>
+      </section>
+      <footer>Built for focus. Designed to stay out of your way. <span>Windows first · Linux later</span></footer>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status"></div>
+`;
+
+const toast = document.querySelector<HTMLDivElement>("#toast")!;
+let toastTimer = 0;
+function notify(message: string) {
+  toast.textContent = message;
+  toast.classList.add("visible");
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 3200);
+}
+document.querySelector("#select-area")?.addEventListener("click", () => {
+  notify("Screen capture is not wired up yet. This is the desktop UI foundation.");
+});
+document.querySelector("#devices-nav")?.addEventListener("click", () => {
+  notify("Device management arrives with local pairing.");
+});
+document.querySelector("#start-server")?.addEventListener("click", () => {
+  notify("The local pairing server is not implemented yet.");
+});
+
+if ("__TAURI_INTERNALS__" in window) {
+  document.body.dataset.runtime = "tauri";
+} else {
+  document.body.dataset.runtime = "browser-preview";
+}
