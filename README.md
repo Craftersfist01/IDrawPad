@@ -12,7 +12,7 @@ Early prototype. The Windows desktop app includes a native Windows Graphics Capt
 - Desktop app: Tauri 2 + Rust.
 - UI and tablet client: TypeScript, Vite, HTML and CSS.
 - Tablet is a full-screen browser client with no toolbars.
-- Live desktop video is intended to use WebRTC; input uses a separate low-latency data channel.
+- Live desktop video uses WebRTC; tablet input will use a separate low-latency data channel.
 - The tablet renders an immediate translucent ghost stroke, then reconciles it with the returning desktop image.
 - One pointer draws. Two pointers pan, pinch-zoom and rotate.
 - No cloud account or remote relay is planned. Pairing is local-network only.
@@ -38,14 +38,17 @@ npm run tauri dev
 
 ## Roadmap
 
-1. Desktop shell and area-selection overlay.
-2. Windows Graphics Capture integration.
-3. Secure local pairing and tablet discovery.
-4. WebRTC live video.
-5. Windows mouse injection with safe button release.
-6. Tablet drawing surface, gestures and ghost-stroke reconciliation.
-7. Latency and network adaptation.
-8. Signed Windows installer and GitHub Releases.
+Completed:
+- Desktop shell and Windows Graphics Capture with live preview and region cropping.
+- Local LAN pairing with explicit approval and authenticated signaling.
+- Direct WebRTC video track from the desktop to the tablet.
+
+Remaining:
+1. Native Windows mouse/stylus injection with safe button release.
+2. Connect tablet drawing input and gestures to a WebRTC data channel.
+3. Coordinate mapping, ghost-stroke reconciliation and input latency tuning.
+4. Network diagnostics and optional relay support for networks that block direct peers.
+5. Signed Windows installer and GitHub Releases.
 
 ## Security requirements
 
