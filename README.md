@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker for choosing a display or application window, continuous frame capture (up to 30 FPS), JPEG preview events to the Tauri frontend, start/stop controls, and native rectangular cropping while capture is running. The current frame bridge is for the desktop preview only; LAN pairing, WebRTC transport and native mouse injection remain future milestones.
+Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, one-time session tokens, and an authenticated WebSocket connection. The WebSocket currently establishes the local session only; WebRTC video transport and native mouse injection remain future milestones.
 
 ## Product decisions
 
@@ -49,7 +49,7 @@ npm run tauri dev
 
 ## Security requirements
 
-The eventual LAN service must require explicit desktop approval for pairing, use an unpredictable per-session secret, validate origins, bind only to local interfaces, and release all pressed mouse buttons on disconnect. Do not expose it to the public internet.
+The LAN service requires a temporary pairing code and explicit desktop approval, issues an unpredictable session token, and accepts authenticated WebSocket sessions. It binds to the host's network interfaces and should only be used on a trusted private LAN. The current HTTP/WebSocket transport is not encrypted; do not use it on untrusted networks or expose it to the public internet. WebRTC transport and safe mouse-button release are not implemented yet.
 
 ## License
 
