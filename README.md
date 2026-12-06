@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype / foundation. The repository currently contains the desktop UI and tablet interaction prototype. Native Windows screen capture, LAN pairing, WebRTC transport and native mouse injection are subsequent implementation milestones; they are not yet represented as working features.
+Early prototype. The Windows desktop app now includes a native Windows Graphics Capture picker for choosing a display or application window and taking a one-frame PNG preview. Rectangular region selection, persistent live capture, LAN pairing, WebRTC transport and native mouse injection remain future milestones.
 
 ## Product decisions
 
