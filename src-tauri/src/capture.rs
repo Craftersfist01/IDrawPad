@@ -368,11 +368,16 @@ fn capture_snapshot_inner() -> Result<CaptureSnapshot, Box<dyn Error + Send + Sy
     })
 }
 
-#[tauri::command]
-pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
+fn run_live_capture_worker(app: AppHandle, stop: Arc<AtomicBool>) -> Result<(), String> {
+    // The picker owns a thread-affine WinRT apartment/window guard. Keep the
+    // picked item and its guard on this worker thread for the entire session.
     let item = GraphicsCapturePicker::pick_item()
         .map_err(|error| error.to_string())?
         .ok_or_else(|| "Auswahl abgebrochen".to_string())?;
+
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
 
     let size = item.size().map_err(|error| error.to_string())?;
     let width = size.0.max(0) as u32;
@@ -381,29 +386,19 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
         return Err("Das ausgewählte Aufnahmeziel hat keine gültige Größe.".into());
     }
     let target = resolve_capture_target(&item, width, height)?;
+    crate::input::set_target(target)?;
 
-    let stop = Arc::new(AtomicBool::new(false));
     {
         let mut active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
-        if active.as_ref().is_some_and(|session| !session.stop.load(Ordering::Relaxed)) {
-            return Err("Es läuft bereits eine Bildschirmaufnahme.".into());
-        }
-        *active = Some(ActiveCapture {
-            stop: stop.clone(),
-            width,
-            height,
-            region: None,
-        });
-    }
-    if let Err(error) = crate::input::set_target(target) {
-        if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
-            *active = None;
-        }
-        return Err(error);
+        let session = active.as_mut()
+            .filter(|session| Arc::ptr_eq(&session.stop, &stop))
+            .ok_or_else(|| "Die Bildschirmaufnahme wurde vorzeitig beendet.".to_string())?;
+        session.width = width;
+        session.height = height;
     }
 
     let flags = StreamFlags {
-        app: app.clone(),
+        app,
         stop: stop.clone(),
     };
     let settings = Settings::new(
@@ -417,32 +412,53 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
         flags,
     );
 
-    thread::Builder::new()
+    StreamCapture::start(settings).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
+    let stop = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
+        if active.as_ref().is_some_and(|session| !session.stop.load(Ordering::Relaxed)) {
+            return Err("Es läuft bereits eine Bildschirmaufnahme.".into());
+        }
+        *active = Some(ActiveCapture {
+            stop: stop.clone(),
+            width: 0,
+            height: 0,
+            region: None,
+        });
+    }
+
+    let worker_stop = stop.clone();
+    let worker_app = app.clone();
+    if let Err(error) = thread::Builder::new()
         .name("idrawpad-screen-capture".into())
         .spawn(move || {
-            let result = StreamCapture::start(settings);
-            if let Err(error) = result {
-                let _ = app.emit("capture-error", error.to_string());
+            if let Err(error) = run_live_capture_worker(worker_app.clone(), worker_stop.clone()) {
+                let _ = worker_app.emit("capture-error", error);
             }
-            stop.store(true, Ordering::Relaxed);
+            worker_stop.store(true, Ordering::Relaxed);
             if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
                 if active
                     .as_ref()
-                    .is_some_and(|session| Arc::ptr_eq(&session.stop, &stop))
+                    .is_some_and(|session| Arc::ptr_eq(&session.stop, &worker_stop))
                 {
                     *active = None;
-                    crate::input::clear_target();
                 }
             }
-            let _ = app.emit("capture-stopped", ());
+            crate::input::clear_target();
+            let _ = worker_app.emit("capture-stopped", ());
         })
-        .map_err(|error| {
-            if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
+    {
+        if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
+            if active.as_ref().is_some_and(|session| Arc::ptr_eq(&session.stop, &stop)) {
                 *active = None;
             }
-            crate::input::clear_target();
-            format!("Aufnahme-Thread konnte nicht gestartet werden: {error}")
-        })?;
+        }
+        return Err(format!("Aufnahme-Thread konnte nicht gestartet werden: {error}"));
+    }
 
     Ok(())
 }
