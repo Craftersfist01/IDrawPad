@@ -65,6 +65,8 @@ let rtcStream: MediaStream | null = null;
 let rtcInputChannel: RTCDataChannel | null = null;
 let rtcOfferStarted = false;
 let rtcFramePending = false;
+let sourceCaptureWidth = 0;
+let sourceCaptureHeight = 0;
 
 function closeDesktopRtc() {
   void invoke("release_pointer").catch(() => undefined);
@@ -109,7 +111,12 @@ async function startDesktopRtc(token: string) {
     try {
       const input = JSON.parse(String(event.data)) as { phase: string; x: number; y: number; pressure: number };
       if (!["down", "move", "up", "cancel"].includes(input.phase)) return;
-      void invoke("inject_pointer", { input }).catch((error) => notify("Windows-Eingabe fehlgeschlagen: " + String(error)));
+      const mappedInput = { ...input };
+      if (selectedRegion && sourceCaptureWidth > 0 && sourceCaptureHeight > 0) {
+        mappedInput.x = (selectedRegion.x + input.x * selectedRegion.width) / sourceCaptureWidth;
+        mappedInput.y = (selectedRegion.y + input.y * selectedRegion.height) / sourceCaptureHeight;
+      }
+      void invoke("inject_pointer", { input: mappedInput }).catch((error) => notify("Windows-Eingabe fehlgeschlagen: " + String(error)));
     } catch (error) {
       notify("Ungültige Eingabedaten empfangen: " + String(error));
     }
@@ -218,6 +225,8 @@ if ("__TAURI_INTERNALS__" in window) {
     captureImage.hidden = false;
     if (!hasLiveFrame) {
       originalCapture = payload.dataUrl;
+      sourceCaptureWidth = payload.width;
+      sourceCaptureHeight = payload.height;
       hasLiveFrame = true;
       regionButton.hidden = false;
       notify("Kontinuierliche Aufnahme gestartet.");
@@ -258,6 +267,8 @@ captureButton.addEventListener("click", async () => {
       liveCapture = false;
     } else {
       hasLiveFrame = false;
+      sourceCaptureWidth = 0;
+      sourceCaptureHeight = 0;
       originalCapture = "";
       selectedRegion = null;
       delete captureStage.dataset.region;
@@ -520,3 +531,5 @@ if ("__TAURI_INTERNALS__" in window) {
 } else {
   document.body.dataset.runtime = "browser-preview";
 }
+
+window.addEventListener("beforeunload", () => { void invoke("release_pointer").catch(() => undefined); });
