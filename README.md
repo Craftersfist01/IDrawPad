@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, session-scoped tokens, and an authenticated WebSocket signaling relay. The desktop converts the live capture preview into a browser MediaStream and negotiates a direct WebRTC video track with the tablet. Signaling and ICE gathering are local-network only; no STUN/TURN relay or cloud service is configured. The tablet now sends pointer events through a WebRTC data channel; Windows receives normalized pointer coordinates through SendInput, with a local ghost-stroke preview and two-finger pan/zoom/rotation.
+Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, session-scoped tokens, and an authenticated WebSocket signaling relay. The desktop converts the live capture preview into a browser MediaStream and negotiates a direct WebRTC video track with the tablet. Signaling and ICE gathering are local-network only; no STUN/TURN relay or cloud service is configured. The tablet now sends pointer events through a WebRTC data channel. Windows injects pressure-aware synthetic pen events where supported and falls back to SendInput mouse events otherwise. The tablet includes a local ghost-stroke preview and two-finger pan/zoom/rotation; the preview currently fades after input rather than reconciling pixel-by-pixel with the desktop stream.
 
 ## Product decisions
 
@@ -13,7 +13,7 @@ Early prototype. The Windows desktop app includes a native Windows Graphics Capt
 - UI and tablet client: TypeScript, Vite, HTML and CSS.
 - Tablet is a full-screen browser client with no toolbars.
 - Live desktop video and tablet pointer input use separate WebRTC media/data channels.
-- The tablet renders an immediate translucent ghost stroke, then reconciles it with the returning desktop image.
+- The tablet renders an immediate high-contrast ghost stroke; desktop-image reconciliation is still planned.
 - One pointer draws. Two pointers pan, pinch-zoom and rotate.
 - No cloud account or remote relay is planned. Pairing is local-network only.
 
@@ -44,15 +44,14 @@ Completed:
 - Direct WebRTC video track from the desktop to the tablet.
 
 Remaining:
-1. Improve target-aware coordinate mapping for secondary monitors and captured windows.
-2. Add true Windows pen-pressure injection (current SendInput path is mouse-compatible and does not transmit pressure to drawing apps).
-3. Reconcile ghost strokes against the returning desktop image and tune input latency.
+1. Improve target-aware coordinate mapping for secondary monitors and captured windows; the current mapping targets the primary display.
+2. Reconcile ghost strokes against the returning desktop image and tune input latency.
 4. Network diagnostics and optional relay support for networks that block direct peers.
 5. Signed Windows installer and GitHub Releases.
 
 ## Security requirements
 
-The LAN service requires a temporary pairing code and explicit desktop approval, issues an unpredictable session token, and accepts authenticated WebSocket sessions. It binds to the host's network interfaces and should only be used on a trusted private LAN. The current HTTP/WebSocket transport is not encrypted; do not use it on untrusted networks or expose it to the public internet. WebRTC video now uses a direct peer connection with host ICE candidates only. Pairing and signaling currently use plain HTTP/WebSocket, so use them only on a trusted private LAN. WebRTC media itself is encrypted by DTLS-SRTP. Direct host-candidate connectivity may still be blocked by Windows Firewall or restrictive Wi-Fi client isolation. The current native input backend uses Windows SendInput and releases the left mouse button when the data channel or peer disconnects. It maps normalized tablet coordinates over the Windows virtual desktop; precise mapping for captured windows and individual secondary monitors still needs target-origin detection. Pen pressure is transported but is not yet injected as native pen pressure.
+The LAN service requires a temporary pairing code and explicit desktop approval, issues an unpredictable session token, and accepts authenticated WebSocket sessions. It binds to the host's network interfaces and should only be used on a trusted private LAN. The current HTTP/WebSocket transport is not encrypted; do not use it on untrusted networks or expose it to the public internet. WebRTC video now uses a direct peer connection with host ICE candidates only. Pairing and signaling currently use plain HTTP/WebSocket, so use them only on a trusted private LAN. WebRTC media itself is encrypted by DTLS-SRTP. Direct host-candidate connectivity may still be blocked by Windows Firewall or restrictive Wi-Fi client isolation. The native input backend uses Windows synthetic pen injection with pressure data where the Windows API is available, and SendInput mouse fallback otherwise. It releases active pen/mouse contact when the data channel or peer disconnects. Crop offsets are mapped back into the original capture. The current native mapping targets the primary display; accurate targeting of arbitrary captured windows and secondary monitors still requires target-origin detection.
 
 ## License
 
