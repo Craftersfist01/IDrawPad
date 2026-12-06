@@ -202,7 +202,7 @@ pub fn connected_count(server: &ConnectionServer) -> Result<usize, String> {
 }
 
 async fn tablet_page() -> Html<&'static str> {
-    Html(r#"<!doctype html>
+    Html(r##"<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -211,7 +211,7 @@ async fn tablet_page() -> Html<&'static str> {
 <title>IDrawPad</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#111214;color:#f1f2ee;font:15px system-ui}
-body{min-height:100dvh;display:grid;place-items:center;padding:24px}
+body{min-height:100dvh;display:grid;place-items:center;padding:24px;touch-action:none;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
 .card{width:min(420px,100%);background:#1b1d21;border:1px solid #34363c;border-radius:18px;padding:26px}
 h1{font-size:25px;margin:0 0 8px}p{color:#9a9da5;line-height:1.5;font-size:13px}
 label{display:block;color:#a9e77d;font-size:11px;font-weight:700;letter-spacing:1px;margin:24px 0 8px}
@@ -219,9 +219,10 @@ input,button{width:100%;height:48px;border-radius:9px;font:inherit}
 input{background:#101114;border:1px solid #41434b;color:white;padding:0 14px;font-size:22px;letter-spacing:5px;text-align:center}
 button{margin-top:12px;border:0;background:#a9e77d;color:#17220f;font-weight:700}
 #state{margin-top:18px;min-height:40px;color:#b9bdc3;font-size:13px;line-height:1.5}
-#screen{display:none;position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090b}
-#stream-status{display:none;position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 13px;border-radius:20px;background:#111214c9;color:#fff;font-size:12px;white-space:nowrap}
-body.streaming{display:block;padding:0}body.streaming #screen{display:block}body.streaming #stream-status{display:block}body.streaming .card{display:none}
+#screen{display:none;position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090b;transform:translate(var(--pan-x,0px),var(--pan-y,0px)) scale(var(--zoom,1)) rotate(var(--rotation,0rad));transform-origin:50% 50%}
+#input-canvas{display:none;position:fixed;inset:0;width:100%;height:100%;touch-action:none;z-index:2}
+#stream-status{display:none;position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 13px;border-radius:20px;background:#111214c9;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3}
+body.streaming{display:block;padding:0}body.streaming #screen,body.streaming #input-canvas,body.streaming #stream-status{display:block}body.streaming .card{display:none}
 </style>
 </head>
 <body>
@@ -234,50 +235,66 @@ body.streaming{display:block;padding:0}body.streaming #screen{display:block}body
 <div id="state" role="status">Warte auf Eingabe des Codes.</div>
 </main>
 <video id="screen" autoplay playsinline muted></video>
+<canvas id="input-canvas"></canvas>
 <div id="stream-status">Warte auf Desktop-Video …</div>
 <script>
-const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect'),video=document.querySelector('#screen'),streamStatus=document.querySelector('#stream-status');
-let poll=null,signal=null,peer=null;
+const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect'),video=document.querySelector('#screen'),streamStatus=document.querySelector('#stream-status'),canvas=document.querySelector('#input-canvas'),ctx=canvas.getContext('2d');
+let poll=null,signal=null,peer=null,inputChannel=null,active=false,gestureStart=null;
+const pointers=new Map();
+let transform={x:0,y:0,scale:1,rotation:0},lastPoint=null,clearTimer=0;
+function resize(){const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);canvas.style.width='100vw';canvas.style.height='100dvh';ctx.setTransform(dpr,0,0,dpr,0,0);}
+function setStatus(message){streamStatus.textContent=message;}
+function showStream(message){document.body.classList.add('streaming');setStatus(message);}
+function sendInput(phase,event){if(!inputChannel||inputChannel.readyState!=='open')return;const p=mapPoint(event.clientX,event.clientY);inputChannel.send(JSON.stringify({phase,x:p.x,y:p.y,pressure:Math.max(0,Math.min(1,event.pressure||0.5))}));}
+function mapPoint(clientX,clientY){
+ const cx=innerWidth/2+transform.x,cy=innerHeight/2+transform.y,dx=clientX-cx,dy=clientY-cy,co=Math.cos(-transform.rotation),si=Math.sin(-transform.rotation);
+ const x=(dx*co-dy*si)/transform.scale+innerWidth/2,y=(dx*si+dy*co)/transform.scale+innerHeight/2;
+ const vw=video.videoWidth||innerWidth,vh=video.videoHeight||innerHeight,scale=Math.min(innerWidth/vw,innerHeight/vh),w=vw*scale,h=vh*scale,left=(innerWidth-w)/2,top=(innerHeight-h)/2;
+ return {x:Math.max(0,Math.min(1,(x-left)/w)),y:Math.max(0,Math.min(1,(y-top)/h))};
+}
+function drawGhost(event){const x=event.clientX,y=event.clientY,p=Math.max(.15,event.pressure||.5);if(!lastPoint){lastPoint={x,y};ctx.beginPath();ctx.arc(x,y,1.5+p*2,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,.82)';ctx.fill();return;}ctx.beginPath();ctx.moveTo(lastPoint.x,lastPoint.y);ctx.lineTo(x,y);ctx.strokeStyle='rgba(255,255,255,.82)';ctx.lineWidth=1.5+p*3.5;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();lastPoint={x,y};clearTimeout(clearTimer);clearTimer=setTimeout(()=>ctx.clearRect(0,0,innerWidth,innerHeight),450);}
+function metrics(){const a=[...pointers.values()];if(a.length<2)return null;const dx=a[1].x-a[0].x,dy=a[1].y-a[0].y;return {distance:Math.hypot(dx,dy),angle:Math.atan2(dy,dx),cx:(a[0].x+a[1].x)/2,cy:(a[0].y+a[1].y)/2};}
+function applyTransform(){document.documentElement.style.setProperty('--pan-x',transform.x+'px');document.documentElement.style.setProperty('--pan-y',transform.y+'px');document.documentElement.style.setProperty('--zoom',String(transform.scale));document.documentElement.style.setProperty('--rotation',transform.rotation+'rad');}
+canvas.addEventListener('pointerdown',e=>{
+ e.preventDefault();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size===1){active=true;lastPoint=null;sendInput('down',e);drawGhost(e);}
+ else if(pointers.size===2){if(active){sendInput('up',e);active=false;}const m=metrics();if(m)gestureStart={...m,transform:{...transform}};}
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!pointers.has(e.pointerId))return;e.preventDefault();pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size>=2){const m=metrics();if(m&&gestureStart){transform.scale=Math.max(.25,Math.min(5,gestureStart.transform.scale*m.distance/Math.max(1,gestureStart.distance)));transform.rotation=gestureStart.transform.rotation+m.angle-gestureStart.angle;transform.x=gestureStart.transform.x+m.cx-gestureStart.cx;transform.y=gestureStart.transform.y+m.cy-gestureStart.cy;applyTransform();}return;}
+ if(active){for(const sample of (e.getCoalescedEvents?.()||[e])){sendInput('move',sample);drawGhost(sample);}}
+});
+function finishPointer(e){if(!pointers.has(e.pointerId))return;if(active){sendInput('up',e);active=false;}pointers.delete(e.pointerId);gestureStart=null;if(!pointers.size){lastPoint=null;clearTimeout(clearTimer);clearTimer=setTimeout(()=>ctx.clearRect(0,0,innerWidth,innerHeight),450);}}
+canvas.addEventListener('pointerup',finishPointer);canvas.addEventListener('pointercancel',e=>{if(active&&inputChannel?.readyState==='open')sendInput('cancel',e);finishPointer(e);});canvas.addEventListener('lostpointercapture',finishPointer);
+window.addEventListener('resize',resize);resize();
 const waitIce=pc=>pc.iceGatheringState==='complete'?Promise.resolve():new Promise(resolve=>{const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);resolve();}};pc.addEventListener('icegatheringstatechange',done);setTimeout(resolve,8000);});
-function showStream(message){document.body.classList.add('streaming');streamStatus.textContent=message;}
 async function receiveOffer(sdp){
-  peer=new RTCPeerConnection({iceServers:[]});
-  peer.ontrack=event=>{video.srcObject=event.streams[0];void video.play().catch(()=>{});showStream('Live-Video verbunden');};
-  peer.onconnectionstatechange=()=>{if(peer.connectionState==='failed'||peer.connectionState==='disconnected')streamStatus.textContent='Videoverbindung unterbrochen';};
-  await peer.setRemoteDescription({type:'offer',sdp});
-  const answer=await peer.createAnswer();
-  await peer.setLocalDescription(answer);
-  await waitIce(peer);
-  if(signal&&signal.readyState===WebSocket.OPEN)signal.send(JSON.stringify({type:'answer',sdp:peer.localDescription.sdp}));
-  showStream('Verbindung wird aufgebaut …');
+ peer=new RTCPeerConnection({iceServers:[]});
+ peer.ondatachannel=e=>{inputChannel=e.channel;inputChannel.onopen=()=>setStatus('Live-Video und Stifteingabe verbunden');inputChannel.onclose=()=>setStatus('Stifteingabe getrennt');};
+ peer.ontrack=e=>{video.srcObject=e.streams[0];void video.play().catch(()=>{});showStream('Live-Video verbunden · warte auf Eingabekanal');};
+ peer.onconnectionstatechange=()=>{if(peer.connectionState==='failed'||peer.connectionState==='disconnected')setStatus('Videoverbindung unterbrochen');};
+ await peer.setRemoteDescription({type:'offer',sdp});const answer=await peer.createAnswer();await peer.setLocalDescription(answer);await waitIce(peer);
+ if(signal&&signal.readyState===WebSocket.OPEN)signal.send(JSON.stringify({type:'answer',sdp:peer.localDescription.sdp}));showStream('Verbindung wird aufgebaut …');
 }
 button.addEventListener('click',async()=>{
-  button.disabled=true;state.textContent='Kopplung wird angefragt …';
-  try{
-    const response=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:code.value,deviceName:/iPad/i.test(navigator.userAgent)?'iPad':/Android/i.test(navigator.userAgent)?'Android-Tablet':'Tablet'})});
-    const result=await response.json();if(!response.ok)throw Error(result.error||'Kopplung fehlgeschlagen');
-    state.textContent='Anfrage gesendet. Bestätige die Verbindung am PC.';
-    poll=setInterval(async()=>{
-      try{
-        const check=await fetch('/api/pair/'+encodeURIComponent(result.id));const status=await check.json();
-        if(status.status==='approved'){
-          clearInterval(poll);signal=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(status.token)+'&role=tablet');
-          state.textContent='Freigegeben. Warte auf Videoverbindung …';
-          signal.onmessage=async event=>{
-            try{const message=JSON.parse(event.data);if(message.type==='offer')await receiveOffer(message.sdp);}
-            catch(error){state.textContent='WebRTC-Fehler: '+error;}
-          };
-          signal.onclose=()=>{streamStatus.textContent='Verbindung getrennt. Seite neu laden, um erneut zu koppeln.';};
-          signal.onerror=()=>{state.textContent='Lokale Signalisierung fehlgeschlagen.';};
-        }else if(status.status==='rejected'){clearInterval(poll);state.textContent='Die Kopplungsanfrage wurde abgelehnt.';button.disabled=false;}
-      }catch(error){clearInterval(poll);state.textContent=String(error);button.disabled=false;}
-    },700);
-  }catch(error){state.textContent=String(error);button.disabled=false;}
+ button.disabled=true;state.textContent='Kopplung wird angefragt …';
+ try{
+  const response=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:code.value,deviceName:/iPad/i.test(navigator.userAgent)?'iPad':/Android/i.test(navigator.userAgent)?'Android-Tablet':'Tablet'})});
+  const result=await response.json();if(!response.ok)throw Error(result.error||'Kopplung fehlgeschlagen');state.textContent='Anfrage gesendet. Bestätige die Verbindung am PC.';
+  poll=setInterval(async()=>{try{const check=await fetch('/api/pair/'+encodeURIComponent(result.id));const status=await check.json();
+   if(status.status==='approved'){clearInterval(poll);signal=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(status.token)+'&role=tablet');state.textContent='Freigegeben. Warte auf Videoverbindung …';
+    signal.onmessage=async event=>{try{const message=JSON.parse(event.data);if(message.type==='offer')await receiveOffer(message.sdp);}catch(error){state.textContent='WebRTC-Fehler: '+error;}};
+    signal.onclose=()=>{setStatus('Verbindung getrennt. Seite neu laden, um erneut zu koppeln.');};
+    signal.onerror=()=>{state.textContent='Lokale Signalisierung fehlgeschlagen.';};
+   }else if(status.status==='rejected'){clearInterval(poll);state.textContent='Die Kopplungsanfrage wurde abgelehnt.';button.disabled=false;}
+  }catch(error){clearInterval(poll);state.textContent=String(error);button.disabled=false;}},700);
+ }catch(error){state.textContent=String(error);button.disabled=false;}
 });
 code.addEventListener('input',()=>{code.value=code.value.replace(/\D/g,'').slice(0,6);});
 </script>
 </body>
-</html>"#)
+</html>"##)
 }
 
 async fn server_info(State(state): State<HttpState>) -> impl IntoResponse {
