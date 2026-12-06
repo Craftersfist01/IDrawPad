@@ -10,15 +10,13 @@ use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT, MOUSEEVENTF_ABSOLUTE,
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
-        MOUSEEVENTF_VIRTUALDESK,
     },
     WindowsAndMessaging::{
-        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
     },
 };
 
 static LEFT_BUTTON_DOWN: AtomicBool = AtomicBool::new(false);
-static PEN_DOWN: AtomicBool = AtomicBool::new(false);
 static ACTIVE_BACKEND: AtomicU8 = AtomicU8::new(0);
 static PEN_FRAME: AtomicU32 = AtomicU32::new(1);
 static PEN_DEVICE: Mutex<Option<usize>> = Mutex::new(None);
@@ -142,8 +140,6 @@ fn inject_pen(phase: &str, x: i32, y: i32, pressure: f64) -> bool {
     if ok {
         if let Ok(mut point) = LAST_POINT.lock() { *point = (x, y); }
         match phase {
-            "down" => PEN_DOWN.store(true, Ordering::SeqCst),
-            "up" | "cancel" => PEN_DOWN.store(false, Ordering::SeqCst),
             _ => {}
         }
     }
@@ -177,13 +173,13 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     }
     let x = input.x.clamp(0.0, 1.0);
     let y = input.y.clamp(0.0, 1.0);
-    let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
-    let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
+    let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
+    let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
     let px = (x * (width - 1) as f64).round() as i32;
     let py = (y * (height - 1) as f64).round() as i32;
     let dx = (x * 65_535.0).round() as i32;
     let dy = (y * 65_535.0).round() as i32;
-    let base = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    let base = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
 
     match input.phase.as_str() {
         "down" => {
