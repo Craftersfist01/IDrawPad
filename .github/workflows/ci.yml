@@ -16,6 +16,8 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+      - name: Check standalone tablet client syntax
+        run: node --check src/tablet-client.js
 
   windows-native:
     runs-on: windows-latest
