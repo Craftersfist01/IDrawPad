@@ -5,14 +5,14 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use rand::{Rng, distributions::Alphanumeric};
+use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
 };
-use tokio::{net::TcpListener, sync::oneshot};
+use tokio::sync::{mpsc, oneshot};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,7 +45,13 @@ struct PairingState {
     pending: HashMap<String, PendingPairing>,
     approved: HashMap<String, String>,
     active_tokens: Vec<String>,
-    connected_tokens: Vec<String>,
+    peers: HashMap<String, HashMap<String, PeerSender>>,
+}
+
+#[derive(Clone)]
+struct PeerSender {
+    role: String,
+    tx: mpsc::UnboundedSender<String>,
 }
 
 #[derive(Clone)]
@@ -80,6 +86,7 @@ struct PairRequest {
 #[derive(Deserialize)]
 struct TokenQuery {
     token: String,
+    role: String,
 }
 
 fn random_string(length: usize) -> String {
@@ -122,10 +129,10 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
         .spawn(move || {
             let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().enable_all().build() else { return; };
             runtime.block_on(async move {
-                let Ok(listener) = TcpListener::from_std(listener) else { return; };
+                let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
                 let server = axum::serve(listener, app)
                     .with_graceful_shutdown(async { let _ = shutdown_rx.await; });
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async { let _ = server.await; }).await;
+                let _ = server.await;
             });
         })
         .map_err(|error| format!("Serverthread konnte nicht gestartet werden: {error}"))?;
@@ -158,10 +165,6 @@ pub fn stop(server: &ConnectionServer) -> Result<(), String> {
     Ok(())
 }
 
-pub fn status(server: &ConnectionServer) -> Option<ServerInfo> {
-    server.running.lock().ok()?.as_ref().map(|running| running.info.clone())
-}
-
 pub fn pending(server: &ConnectionServer) -> Result<Vec<PendingPairing>, String> {
     let slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
     let Some(running) = slot.as_ref() else { return Ok(Vec::new()); };
@@ -169,16 +172,15 @@ pub fn pending(server: &ConnectionServer) -> Result<Vec<PendingPairing>, String>
     Ok(state.pending.values().cloned().collect())
 }
 
-pub fn approve(server: &ConnectionServer, id: String) -> Result<(), String> {
+pub fn approve(server: &ConnectionServer, id: String) -> Result<String, String> {
     let slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
     let running = slot.as_ref().ok_or("Der Verbindungsserver läuft nicht.")?;
     let mut state = running.inner.lock().map_err(|_| "Paarungsstatus ist nicht verfügbar.")?;
-    let request = state.pending.remove(&id).ok_or("Diese Kopplungsanfrage existiert nicht mehr.")?;
+    state.pending.remove(&id).ok_or("Diese Kopplungsanfrage existiert nicht mehr.")?;
     let token = random_string(48);
     state.approved.insert(id, token.clone());
-    state.active_tokens.push(token);
-    let _ = request;
-    Ok(())
+    state.active_tokens.push(token.clone());
+    Ok(token)
 }
 
 pub fn reject(server: &ConnectionServer, id: String) -> Result<(), String> {
@@ -193,20 +195,92 @@ pub fn connected_count(server: &ConnectionServer) -> Result<usize, String> {
     let slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
     let Some(running) = slot.as_ref() else { return Ok(0); };
     let state = running.inner.lock().map_err(|_| "Verbindungsstatus ist nicht verfügbar.")?;
-    Ok(state.connected_tokens.len())
+    Ok(state.peers.values().filter(|peers| peers.values().any(|peer| peer.role == "tablet")).count())
 }
 
 async fn tablet_page() -> Html<&'static str> {
-    Html(r#"<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#111214"><title>IDrawPad verbinden</title><style>*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#111214;color:#f1f2ee;font:15px system-ui;display:grid;place-items:center;padding:24px}.card{width:min(420px,100%);background:#1b1d21;border:1px solid #34363c;border-radius:18px;padding:26px}h1{font-size:25px;margin:0 0 8px}p{color:#9a9da5;line-height:1.5;font-size:13px}label{display:block;color:#a9e77d;font-size:11px;font-weight:700;letter-spacing:1px;margin:24px 0 8px}input,button{width:100%;height:48px;border-radius:9px;font:inherit}input{background:#101114;border:1px solid #41434b;color:white;padding:0 14px;font-size:22px;letter-spacing:5px;text-align:center}button{margin-top:12px;border:0;background:#a9e77d;color:#17220f;font-weight:700}#state{margin-top:18px;min-height:40px;color:#b9bdc3;font-size:13px;line-height:1.5}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a9e77d;margin-right:8px}</style></head><body><main class="card"><h1>IDrawPad verbinden</h1><p>Gib den sechsstelligen Kopplungscode ein, der in der Desktop-App angezeigt wird. Die Verbindung wird anschließend am PC bestätigt.</p><label for="code">KOPPLUNGSCODE</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="connect">Kopplung anfragen</button><div id="state" role="status">Warte auf Eingabe des Codes.</div></main><script>
-const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect');
-let poll=null;
-button.addEventListener('click',async()=>{button.disabled=true;state.textContent='Verbindung wird angefragt …';try{const r=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:code.value,deviceName:navigator.userAgent.includes('iPad')?'iPad':navigator.userAgent.includes('Android')?'Android-Tablet':'Tablet'})});const data=await r.json();if(!r.ok)throw Error(data.error||'Kopplung fehlgeschlagen');state.textContent='Anfrage gesendet. Bestätige die Verbindung in IDrawPad auf deinem PC.';poll=setInterval(async()=>{try{const s=await fetch('/api/pair/'+encodeURIComponent(data.id));const result=await s.json();if(result.status==='approved'){clearInterval(poll);state.innerHTML='<span class="dot"></span>Mit IDrawPad gekoppelt. Verbindung wird geöffnet …';const ws=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(result.token));ws.onopen=()=>state.textContent='Verbunden. Der Desktop kann jetzt Daten mit diesem Tablet austauschen.';ws.onclose=()=>state.textContent='Verbindung getrennt. Lade die Seite neu, um erneut zu koppeln.';ws.onerror=()=>state.textContent='WebSocket-Verbindung fehlgeschlagen.';}else if(result.status==='rejected'){clearInterval(poll);state.textContent='Die Kopplungsanfrage wurde abgelehnt.';button.disabled=false;}}catch(e){clearInterval(poll);state.textContent=String(e);button.disabled=false;}},1000);}catch(e){state.textContent=String(e);button.disabled=false;}});
-code.addEventListener('input',()=>{code.value=code.value.replace(/\D/g,'').slice(0,6)});
-</script></body></html>"#)
+    Html(r#"<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<title>IDrawPad</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#111214;color:#f1f2ee;font:15px system-ui}
+body{min-height:100dvh;display:grid;place-items:center;padding:24px}
+.card{width:min(420px,100%);background:#1b1d21;border:1px solid #34363c;border-radius:18px;padding:26px}
+h1{font-size:25px;margin:0 0 8px}p{color:#9a9da5;line-height:1.5;font-size:13px}
+label{display:block;color:#a9e77d;font-size:11px;font-weight:700;letter-spacing:1px;margin:24px 0 8px}
+input,button{width:100%;height:48px;border-radius:9px;font:inherit}
+input{background:#101114;border:1px solid #41434b;color:white;padding:0 14px;font-size:22px;letter-spacing:5px;text-align:center}
+button{margin-top:12px;border:0;background:#a9e77d;color:#17220f;font-weight:700}
+#state{margin-top:18px;min-height:40px;color:#b9bdc3;font-size:13px;line-height:1.5}
+#screen{display:none;position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090b}
+#stream-status{display:none;position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 13px;border-radius:20px;background:#111214c9;color:#fff;font-size:12px;white-space:nowrap}
+body.streaming{display:block;padding:0}body.streaming #screen{display:block}body.streaming #stream-status{display:block}body.streaming .card{display:none}
+</style>
+</head>
+<body>
+<main class="card">
+<h1>IDrawPad verbinden</h1>
+<p>Gib den sechsstelligen Kopplungscode ein, der in der Desktop-App angezeigt wird. Die Verbindung wird anschließend am PC bestätigt.</p>
+<label for="code">KOPPLUNGSCODE</label>
+<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000">
+<button id="connect">Kopplung anfragen</button>
+<div id="state" role="status">Warte auf Eingabe des Codes.</div>
+</main>
+<video id="screen" autoplay playsinline muted></video>
+<div id="stream-status">Warte auf Desktop-Video …</div>
+<script>
+const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect'),video=document.querySelector('#screen'),streamStatus=document.querySelector('#stream-status');
+let poll=null,signal=null,peer=null;
+const waitIce=pc=>pc.iceGatheringState==='complete'?Promise.resolve():new Promise(resolve=>{const done=()=>{if(pc.iceGatheringState==='complete'){pc.removeEventListener('icegatheringstatechange',done);resolve();}};pc.addEventListener('icegatheringstatechange',done);setTimeout(resolve,8000);});
+function showStream(message){document.body.classList.add('streaming');streamStatus.textContent=message;}
+async function receiveOffer(sdp){
+  peer=new RTCPeerConnection({iceServers:[]});
+  peer.ontrack=event=>{video.srcObject=event.streams[0];void video.play().catch(()=>{});showStream('Live-Video verbunden');};
+  peer.onconnectionstatechange=()=>{if(peer.connectionState==='failed'||peer.connectionState==='disconnected')streamStatus.textContent='Videoverbindung unterbrochen';};
+  await peer.setRemoteDescription({type:'offer',sdp});
+  const answer=await peer.createAnswer();
+  await peer.setLocalDescription(answer);
+  await waitIce(peer);
+  if(signal&&signal.readyState===WebSocket.OPEN)signal.send(JSON.stringify({type:'answer',sdp:peer.localDescription.sdp}));
+  showStream('Verbindung wird aufgebaut …');
+}
+button.addEventListener('click',async()=>{
+  button.disabled=true;state.textContent='Kopplung wird angefragt …';
+  try{
+    const response=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:code.value,deviceName:/iPad/i.test(navigator.userAgent)?'iPad':/Android/i.test(navigator.userAgent)?'Android-Tablet':'Tablet'})});
+    const result=await response.json();if(!response.ok)throw Error(result.error||'Kopplung fehlgeschlagen');
+    state.textContent='Anfrage gesendet. Bestätige die Verbindung am PC.';
+    poll=setInterval(async()=>{
+      try{
+        const check=await fetch('/api/pair/'+encodeURIComponent(result.id));const status=await check.json();
+        if(status.status==='approved'){
+          clearInterval(poll);signal=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(status.token)+'&role=tablet');
+          state.textContent='Freigegeben. Warte auf Videoverbindung …';
+          signal.onmessage=async event=>{
+            try{const message=JSON.parse(event.data);if(message.type==='offer')await receiveOffer(message.sdp);}
+            catch(error){state.textContent='WebRTC-Fehler: '+error;}
+          };
+          signal.onclose=()=>{streamStatus.textContent='Verbindung getrennt. Seite neu laden, um erneut zu koppeln.';};
+          signal.onerror=()=>{state.textContent='Lokale Signalisierung fehlgeschlagen.';};
+        }else if(status.status==='rejected'){clearInterval(poll);state.textContent='Die Kopplungsanfrage wurde abgelehnt.';button.disabled=false;}
+      }catch(error){clearInterval(poll);state.textContent=String(error);button.disabled=false;}
+    },700);
+  }catch(error){state.textContent=String(error);button.disabled=false;}
+});
+code.addEventListener('input',()=>{code.value=code.value.replace(/\D/g,'').slice(0,6);});
+</script>
+</body>
+</html>"#)
 }
 
 async fn server_info(State(state): State<HttpState>) -> impl IntoResponse {
-    let Ok(inner) = state.inner.lock() else { return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"Serverstatus nicht verfügbar"}))).into_response(); };
+    let Ok(inner) = state.inner.lock() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"Serverstatus nicht verfügbar"}))).into_response();
+    };
     (StatusCode::OK, Json(serde_json::json!({"service":"IDrawPad","pairingRequired":true,"status":"ready","codeLength":inner.code.len()}))).into_response()
 }
 
@@ -254,30 +328,79 @@ async fn websocket(
     State(state): State<HttpState>,
     Query(query): Query<TokenQuery>,
 ) -> impl IntoResponse {
+    if query.role != "desktop" && query.role != "tablet" {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
     let valid = state.inner.lock().map(|inner| inner.active_tokens.iter().any(|token| token == &query.token)).unwrap_or(false);
     if !valid { return StatusCode::UNAUTHORIZED.into_response(); }
-    ws.on_upgrade(move |socket| handle_socket(socket, query.token, state)).into_response()
+    let peer_id = random_string(24);
+    ws.on_upgrade(move |socket| handle_socket(socket, query.token, query.role, peer_id, state)).into_response()
 }
 
-async fn handle_socket(mut socket: WebSocket, token: String, state: HttpState) {
-    if let Ok(mut inner) = state.inner.lock() {
-        inner.connected_tokens.push(token.clone());
+async fn handle_socket(mut socket: WebSocket, token: String, role: String, peer_id: String, state: HttpState) {
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let peer_available = {
+        let Ok(mut inner) = state.inner.lock() else { return; };
+        let peers = inner.peers.entry(token.clone()).or_default();
+        if peers.len() >= 2 || peers.values().any(|peer| peer.role == role) {
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
+        let existing_roles: Vec<String> = peers.values().map(|peer| peer.role.clone()).collect();
+        peers.insert(peer_id.clone(), PeerSender { role: role.clone(), tx: tx.clone() });
+        existing_roles
+    };
+    for existing_role in peer_available {
+        let message = serde_json::json!({"type":"peer-available","role":existing_role}).to_string();
+        let _ = tx.send(message);
     }
-    let _ = socket.send(Message::Text(r#"{"type":"connected","protocol":1}"#.into())).await;
-    while let Some(Ok(message)) = socket.recv().await {
-        match message {
-            Message::Ping(data) => { if socket.send(Message::Pong(data)).await.is_err() { break; } }
-            Message::Close(_) => break,
-            Message::Text(text) => {
-                if text.len() > 16_384 { let _ = socket.send(Message::Close(None)).await; break; }
-                // Signaling messages are reserved for the next WebRTC transport milestone.
-                if text.as_str() == "ping" && socket.send(Message::Text("pong".into())).await.is_err() { break; }
+    if let Ok(inner) = state.inner.lock() {
+        if let Some(peers) = inner.peers.get(&token) {
+            for (id, peer) in peers {
+                if id != &peer_id {
+                    let _ = peer.tx.send(serde_json::json!({"type":"peer-available","role":role}).to_string());
+                }
             }
-            _ => {}
         }
     }
+
+    loop {
+        tokio::select! {
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        if text.len() > 65_536 { let _ = socket.send(Message::Close(None)).await; break; }
+                        let parsed: serde_json::Value = match serde_json::from_str(text.as_str()) {
+                            Ok(value) => value,
+                            Err(_) => continue,
+                        };
+                        let kind = parsed.get("type").and_then(|value| value.as_str()).unwrap_or("");
+                        if kind != "offer" && kind != "answer" { continue; }
+                        let Ok(inner) = state.inner.lock() else { break; };
+                        if let Some(peers) = inner.peers.get(&token) {
+                            for (id, peer) in peers {
+                                if id != &peer_id { let _ = peer.tx.send(text.to_string()); }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Ping(data))) => { if socket.send(Message::Pong(data)).await.is_err() { break; } }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    _ => {}
+                }
+            }
+            outgoing = rx.recv() => {
+                match outgoing {
+                    Some(text) => if socket.send(Message::Text(text.into())).await.is_err() { break; },
+                    None => break,
+                }
+            }
+        }
+    }
+
     if let Ok(mut inner) = state.inner.lock() {
-        inner.active_tokens.retain(|active| active != &token);
-        inner.connected_tokens.retain(|active| active != &token);
+        if let Some(peers) = inner.peers.get_mut(&token) {
+            peers.remove(&peer_id);
+            if peers.is_empty() { inner.peers.remove(&token); }
+        }
     }
 }
