@@ -54,6 +54,22 @@ const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
 let originalCapture = "";
 let selectingRegion = false;
 let selectionStart: { x: number; y: number } | null = null;
+
+function getImageContentRect(): DOMRect {
+  const box = getImageContentRect();
+  const imageRatio = captureImage.naturalWidth / captureImage.naturalHeight;
+  const boxRatio = box.width / box.height;
+  let width = box.width;
+  let height = box.height;
+  if (imageRatio > boxRatio) height = width / imageRatio;
+  else width = height * imageRatio;
+  return new DOMRect(
+    box.left + (box.width - width) / 2,
+    box.top + (box.height - height) / 2,
+    width,
+    height,
+  );
+}
 captureButton.addEventListener("click", async () => {
   if (!( "__TAURI_INTERNALS__" in window)) {
     notify("Die echte Bildschirmaufnahme funktioniert nur in der Windows-Desktop-App.");
