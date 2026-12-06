@@ -47,7 +47,7 @@ fn get_pending_pairings(server: tauri::State<'_, connection::ConnectionServer>) 
 }
 
 #[tauri::command]
-fn approve_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: String) -> Result<(), String> {
+fn approve_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: String) -> Result<String, String> {
     connection::approve(&server, id)
 }
 
