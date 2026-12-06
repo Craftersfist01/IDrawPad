@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State, ws::{Message, WebSocket, WebSocketUpgrade}},
+    extract::{ConnectInfo, Path, Query, State, ws::{Message, WebSocket, WebSocketUpgrade}},
     http::StatusCode,
     response::{Html, IntoResponse},
     routing::{get, post},
@@ -9,11 +9,15 @@ use futures_util::{SinkExt, StreamExt};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use tokio::sync::{mpsc, oneshot};
+
+const PAIRING_ATTEMPT_WINDOW: Duration = Duration::from_secs(60);
+const MAX_PAIRING_FAILURES: usize = 5;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +51,7 @@ struct PairingState {
     approved: HashMap<String, String>,
     active_tokens: Vec<String>,
     peers: HashMap<String, HashMap<String, PeerSender>>,
+    failed_pairing_attempts: HashMap<IpAddr, VecDeque<Instant>>,
 }
 
 #[derive(Clone)]
@@ -102,6 +107,30 @@ fn pairing_code() -> String {
     format!("{:06}", rand::thread_rng().gen_range(0..1_000_000))
 }
 
+fn pairing_attempt_is_limited(state: &mut PairingState, client_ip: IpAddr, now: Instant) -> bool {
+    state.failed_pairing_attempts.retain(|_, attempts| {
+        while attempts
+            .front()
+            .is_some_and(|attempt| now.duration_since(*attempt) >= PAIRING_ATTEMPT_WINDOW)
+        {
+            attempts.pop_front();
+        }
+        !attempts.is_empty()
+    });
+    state
+        .failed_pairing_attempts
+        .get(&client_ip)
+        .is_some_and(|attempts| attempts.len() >= MAX_PAIRING_FAILURES)
+}
+
+fn record_failed_pairing_attempt(state: &mut PairingState, client_ip: IpAddr, now: Instant) {
+    state
+        .failed_pairing_attempts
+        .entry(client_ip)
+        .or_default()
+        .push_back(now);
+}
+
 pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
     let mut slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
     if let Some(running) = slot.as_ref() {
@@ -132,7 +161,10 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
             let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().enable_all().build() else { return; };
             runtime.block_on(async move {
                 let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
-                let server = axum::serve(listener, app);
+                let server = axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                );
                 tokio::select! {
                     _ = shutdown_rx => {},
                     _ = server => {},
@@ -258,15 +290,23 @@ async fn server_info(State(state): State<HttpState>) -> impl IntoResponse {
 }
 
 async fn request_pairing(
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
     State(state): State<HttpState>,
     Json(request): Json<PairRequest>,
 ) -> impl IntoResponse {
     let Ok(mut inner) = state.inner.lock() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error":"Serverstatus nicht verfügbar"}))).into_response();
     };
+    let now = Instant::now();
+    let client_ip = remote.ip();
+    if pairing_attempt_is_limited(&mut inner, client_ip, now) {
+        return (StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({"error":"Zu viele falsche Kopplungscodes. Bitte warte eine Minute."}))).into_response();
+    }
     if request.code != inner.code {
+        record_failed_pairing_attempt(&mut inner, client_ip, now);
         return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error":"Der Kopplungscode ist falsch."}))).into_response();
     }
+    inner.failed_pairing_attempts.remove(&client_ip);
     if inner.pending.len() >= 5 {
         return (StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({"error":"Zu viele offene Kopplungsanfragen."}))).into_response();
     }
@@ -278,6 +318,34 @@ async fn request_pairing(
     };
     inner.pending.insert(id.clone(), item);
     (StatusCode::ACCEPTED, Json(serde_json::json!({"id":id,"status":"pending"}))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn limits_pairing_failures_per_ip_for_one_minute() {
+        let mut state = PairingState::default();
+        let now = Instant::now();
+        let client_ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+        for _ in 0..MAX_PAIRING_FAILURES {
+            record_failed_pairing_attempt(&mut state, client_ip, now);
+        }
+        assert!(pairing_attempt_is_limited(&mut state, client_ip, now));
+        assert!(!pairing_attempt_is_limited(
+            &mut state,
+            IpAddr::V4(Ipv4Addr::new(192, 168, 1, 2)),
+            now
+        ));
+        assert!(!pairing_attempt_is_limited(
+            &mut state,
+            client_ip,
+            now + PAIRING_ATTEMPT_WINDOW
+        ));
+    }
 }
 
 async fn pairing_status(
