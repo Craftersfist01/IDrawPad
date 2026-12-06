@@ -386,7 +386,14 @@ fn run_live_capture_worker(app: AppHandle, stop: Arc<AtomicBool>) -> Result<(), 
         return Err("Das ausgewählte Aufnahmeziel hat keine gültige Größe.".into());
     }
     let target = resolve_capture_target(&item, width, height)?;
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     crate::input::set_target(target)?;
+    if stop.load(Ordering::Relaxed) {
+        crate::input::clear_target();
+        return Ok(());
+    }
 
     {
         let mut active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
@@ -440,15 +447,22 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
                 let _ = worker_app.emit("capture-error", error);
             }
             worker_stop.store(true, Ordering::Relaxed);
-            if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
+            let owns_session = if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
                 if active
                     .as_ref()
                     .is_some_and(|session| Arc::ptr_eq(&session.stop, &worker_stop))
                 {
                     *active = None;
+                    true
+                } else {
+                    false
                 }
+            } else {
+                false
+            };
+            if owns_session {
+                crate::input::clear_target();
             }
-            crate::input::clear_target();
             let _ = worker_app.emit("capture-stopped", ());
         })
     {
