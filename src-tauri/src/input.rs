@@ -252,7 +252,15 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     if !input.x.is_finite() || !input.y.is_finite() || !input.pressure.is_finite() || !input.tilt_x.is_finite() || !input.tilt_y.is_finite() {
         return Err("Ungültige Stiftkoordinaten empfangen.".into());
     }
-    let (left, top, width, height) = current_target_bounds()?;
+    let (left, top, width, height) = match current_target_bounds() {
+        Ok(bounds) => bounds,
+        Err(error) if input.phase == "up" || input.phase == "cancel" => {
+            // Always release contact even if the selected window/monitor vanished mid-stroke.
+            release();
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
     let (px, py) = map_normalized_point(input.x, input.y, left, top, width, height);
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
     let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
