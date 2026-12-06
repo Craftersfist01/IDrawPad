@@ -112,7 +112,7 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
         .route("/", get(tablet_page))
         .route("/api/info", get(server_info))
         .route("/api/pair", post(request_pairing))
-        .route("/api/pair/{id}", get(pairing_status))
+        .route("/api/pair/:id", get(pairing_status))
         .route("/ws", get(websocket))
         .with_state(state);
     let listener = TcpListener::from_std(listener).map_err(|error| error.to_string())?;
