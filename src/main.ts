@@ -56,7 +56,7 @@ let selectingRegion = false;
 let selectionStart: { x: number; y: number } | null = null;
 
 function getImageContentRect(): DOMRect {
-  const box = getImageContentRect();
+  const box = captureImage.getBoundingClientRect();
   const imageRatio = captureImage.naturalWidth / captureImage.naturalHeight;
   const boxRatio = box.width / box.height;
   let width = box.width;
