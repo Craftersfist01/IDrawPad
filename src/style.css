@@ -16,3 +16,15 @@
 .region-actions{display:flex;gap:8px}
 .region-button{margin-top:8px;height:32px;flex:1;cursor:pointer;color:#c6c8ce;background:#27292f;border:1px solid #3b3d45}
 .region-button[hidden]{display:none}
+
+.server-details{gap:8px;padding:12px}
+.server-details #server-url{max-width:100%;overflow-wrap:anywhere;text-align:center}
+.pair-code{font:700 29px ui-monospace,monospace;letter-spacing:7px;color:#b9ed94;background:#111713;border:1px solid #46583a;border-radius:8px;padding:7px 13px;margin-top:3px}
+.pairing-requests{display:flex;flex-direction:column;gap:7px;margin-top:12px;max-height:140px;overflow:auto}
+.pairing-requests>span{font-size:9px;color:#777b84}
+.pairing-request{display:flex;align-items:center;gap:6px;padding:8px;background:#22242a;border:1px solid #353840;border-radius:7px}
+.pairing-request b{flex:1;min-width:0;font-size:10px;overflow:hidden;text-overflow:ellipsis}
+.pairing-request button{border:0;border-radius:5px;padding:6px 9px;background:#a9e77d;color:#17220f;font-size:9px;font-weight:700}
+.pairing-request button.reject{background:#34363d;color:#d0d1d5}
+.pairing-request button:disabled{opacity:.5}
+.connection-pill.pending{background:#493b24;color:#f0c77b}
