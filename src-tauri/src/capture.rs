@@ -196,8 +196,8 @@ fn capture_snapshot_inner() -> Result<CaptureSnapshot, Box<dyn Error + Send + Sy
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::Interrupted, "Auswahl abgebrochen"))?;
 
     let size = item.size()?;
-    let width = size.Width.max(0.0) as u32;
-    let height = size.Height.max(0.0) as u32;
+    let width = size.0.max(0) as u32;
+    let height = size.1.max(0) as u32;
     if width == 0 || height == 0 {
         return Err("Das ausgewählte Aufnahmeziel hat keine gültige Größe.".into());
     }
@@ -237,8 +237,8 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
         .ok_or_else(|| "Auswahl abgebrochen".to_string())?;
 
     let size = item.size().map_err(|error| error.to_string())?;
-    let width = size.Width.max(0.0) as u32;
-    let height = size.Height.max(0.0) as u32;
+    let width = size.0.max(0) as u32;
+    let height = size.1.max(0) as u32;
     if width == 0 || height == 0 {
         return Err("Das ausgewählte Aufnahmeziel hat keine gültige Größe.".into());
     }
