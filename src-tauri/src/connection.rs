@@ -124,7 +124,7 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
                 let Ok(listener) = TcpListener::from_std(listener) else { return; };
                 let server = axum::serve(listener, app)
                     .with_graceful_shutdown(async { let _ = shutdown_rx.await; });
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), server).await;
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async { let _ = server.await; }).await;
             });
         })
         .map_err(|error| format!("Serverthread konnte nicht gestartet werden: {error}"))?;
