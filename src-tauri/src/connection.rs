@@ -45,6 +45,7 @@ struct PairingState {
     pending: HashMap<String, PendingPairing>,
     approved: HashMap<String, String>,
     active_tokens: Vec<String>,
+    connected_tokens: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -188,6 +189,13 @@ pub fn reject(server: &ConnectionServer, id: String) -> Result<(), String> {
     Ok(())
 }
 
+pub fn connected_count(server: &ConnectionServer) -> Result<usize, String> {
+    let slot = server.running.lock().map_err(|_| "Serverstatus ist nicht verfügbar.")?;
+    let Some(running) = slot.as_ref() else { return Ok(0); };
+    let state = running.inner.lock().map_err(|_| "Verbindungsstatus ist nicht verfügbar.")?;
+    Ok(state.connected_tokens.len())
+}
+
 async fn tablet_page() -> Html<&'static str> {
     Html(r#"<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#111214"><title>IDrawPad verbinden</title><style>*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#111214;color:#f1f2ee;font:15px system-ui;display:grid;place-items:center;padding:24px}.card{width:min(420px,100%);background:#1b1d21;border:1px solid #34363c;border-radius:18px;padding:26px}h1{font-size:25px;margin:0 0 8px}p{color:#9a9da5;line-height:1.5;font-size:13px}label{display:block;color:#a9e77d;font-size:11px;font-weight:700;letter-spacing:1px;margin:24px 0 8px}input,button{width:100%;height:48px;border-radius:9px;font:inherit}input{background:#101114;border:1px solid #41434b;color:white;padding:0 14px;font-size:22px;letter-spacing:5px;text-align:center}button{margin-top:12px;border:0;background:#a9e77d;color:#17220f;font-weight:700}#state{margin-top:18px;min-height:40px;color:#b9bdc3;font-size:13px;line-height:1.5}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#a9e77d;margin-right:8px}</style></head><body><main class="card"><h1>IDrawPad verbinden</h1><p>Gib den sechsstelligen Kopplungscode ein, der in der Desktop-App angezeigt wird. Die Verbindung wird anschließend am PC bestätigt.</p><label for="code">KOPPLUNGSCODE</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button id="connect">Kopplung anfragen</button><div id="state" role="status">Warte auf Eingabe des Codes.</div></main><script>
 const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect');
@@ -252,6 +260,9 @@ async fn websocket(
 }
 
 async fn handle_socket(mut socket: WebSocket, token: String, state: HttpState) {
+    if let Ok(mut inner) = state.inner.lock() {
+        inner.connected_tokens.push(token.clone());
+    }
     let _ = socket.send(Message::Text(r#"{"type":"connected","protocol":1}"#.into())).await;
     while let Some(Ok(message)) = socket.recv().await {
         match message {
@@ -267,5 +278,6 @@ async fn handle_socket(mut socket: WebSocket, token: String, state: HttpState) {
     }
     if let Ok(mut inner) = state.inner.lock() {
         inner.active_tokens.retain(|active| active != &token);
+        inner.connected_tokens.retain(|active| active != &token);
     }
 }
