@@ -62,10 +62,14 @@ const rtcContext = rtcCanvas.getContext("2d", { alpha: false });
 let rtcPeer: RTCPeerConnection | null = null;
 let rtcSocket: WebSocket | null = null;
 let rtcStream: MediaStream | null = null;
+let rtcInputChannel: RTCDataChannel | null = null;
 let rtcOfferStarted = false;
 let rtcFramePending = false;
 
 function closeDesktopRtc() {
+  void invoke("release_pointer").catch(() => undefined);
+  rtcInputChannel?.close();
+  rtcInputChannel = null;
   rtcSocket?.close();
   rtcSocket = null;
   rtcPeer?.close();
@@ -100,15 +104,29 @@ async function startDesktopRtc(token: string) {
 
   const peer = new RTCPeerConnection({ iceServers: [] });
   rtcPeer = peer;
+  rtcInputChannel = peer.createDataChannel("input", { ordered: true });
+  rtcInputChannel.onmessage = (event) => {
+    try {
+      const input = JSON.parse(String(event.data)) as { phase: string; x: number; y: number; pressure: number };
+      if (!["down", "move", "up", "cancel"].includes(input.phase)) return;
+      void invoke("inject_pointer", { input }).catch((error) => notify("Windows-Eingabe fehlgeschlagen: " + String(error)));
+    } catch (error) {
+      notify("Ungültige Eingabedaten empfangen: " + String(error));
+    }
+  };
+  rtcInputChannel.onclose = () => {
+    void invoke("release_pointer").catch(() => undefined);
+  };
   rtcStream = rtcCanvas.captureStream(30);
   for (const track of rtcStream.getTracks()) peer.addTrack(track, rtcStream);
 
   peer.onconnectionstatechange = () => {
     const label = document.querySelector<HTMLSpanElement>("#status-label");
     if (peer.connectionState === "connected") {
-      if (label) label.textContent = "Tablet video connected";
+      if (label) label.textContent = "Tablet video + input connected";
       notify("WebRTC-Livevideo ist verbunden.");
     } else if (peer.connectionState === "failed" || peer.connectionState === "disconnected") {
+      void invoke("release_pointer").catch(() => undefined);
       if (label) label.textContent = "Video connection interrupted";
     }
   };
@@ -141,6 +159,8 @@ async function startDesktopRtc(token: string) {
   socket.onclose = () => {
     if (rtcSocket === socket) {
       peer.close();
+      void invoke("release_pointer").catch(() => undefined);
+      rtcInputChannel = null;
       rtcPeer = null;
       rtcStream?.getTracks().forEach((track) => track.stop());
       rtcStream = null;
