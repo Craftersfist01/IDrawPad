@@ -70,7 +70,7 @@ struct PointerPenInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-union PointerTypeUnion { pen_info: PointerPenInfo }
+union PointerTypeUnion { pen_info: PointerPenInfo, padding: [u64; 18] }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
