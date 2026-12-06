@@ -26,7 +26,7 @@ app.innerHTML = `
       <section class="welcome"><div><div class="eyebrow">WIRELESS DRAWING, WITHOUT THE CABLES</div><h2>Your iPad.<br><em>Your desktop.</em></h2><p>Turn your tablet into a precise wireless drawing surface for your PC.</p></div><div class="hero-art"><div class="monitor"><div class="monitor-screen"><div class="screen-window"><i></i><i></i><i></i></div><div class="screen-stroke"></div><div class="screen-stroke second"></div></div><div class="monitor-stand"></div></div><div class="tablet"><div class="tablet-screen"><div class="tablet-line"></div><div class="tablet-line two"></div></div><div class="pencil"></div></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div></section>
       <section class="grid">
         <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-stage" id="capture-stage"><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" hidden /><div class="region-overlay" id="region-overlay" hidden><div class="region-rect" id="region-rect"></div><span>Ziehe ein Rechteck über den gewünschten Bereich</span></div></div><button class="primary-button" id="select-area"><span>＋</span> Bildschirm oder Fenster auswählen</button><div class="region-actions"><button class="secondary-button region-button" id="region-button" hidden>Bereich ausschneiden</button><button class="secondary-button region-button" id="reset-region" hidden>Gesamte Aufnahme</button></div><div class="hint" id="capture-hint">Öffnet die native Windows-Auswahl für Bildschirm oder Fenster.</div></article>
-        <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder"><div class="qr-lock">⌁</div><b>Waiting for desktop service</b><span>The local pairing server is not running yet.</span></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Not available yet</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server" disabled title="Implemented in a later milestone">Start local connection <span>↗</span></button><div class="hint">Pairing will require desktop approval. No cloud account.</div></article>
+        <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder server-details" id="server-details"><div class="qr-lock">⌁</div><b id="server-title">Local server stopped</b><span id="server-url">Start the server to show the tablet address.</span><div class="pair-code" id="pair-code" hidden>------</div></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Server offline</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server">Start local connection <span>↗</span></button><div class="pairing-requests" id="pairing-requests"><span>No pending pairing requests.</span></div><div class="hint">Tablet and PC must be on the same Wi-Fi/LAN. Every new device needs desktop approval.</div></article>
       </section>
       <section class="bottom-grid">
         <article class="panel compact"><div class="panel-heading"><h3>Input settings</h3><span class="muted tiny">Preview</span></div><div class="setting-row"><div><b>Drawing input</b><small>One pointer draws on the PC</small></div><span class="toggle on"></span></div><div class="setting-row"><div><b>Two-finger navigation</b><small>Pan, zoom and rotate locally</small></div><span class="toggle on"></span></div><div class="setting-row"><div><b>Ghost stroke preview</b><small>Instant translucent local line</small></div><span class="toggle on"></span></div></article>
@@ -255,11 +255,119 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     notify(String(error));
   }
 });
-document.querySelector("#devices-nav")?.addEventListener("click", () => {
-  notify("Device management arrives with local pairing.");
+const serverButton = document.querySelector<HTMLButtonElement>("#start-server")!;
+const serverTitle = document.querySelector<HTMLDivElement>("#server-title")!;
+const serverUrl = document.querySelector<HTMLSpanElement>("#server-url")!;
+const pairCode = document.querySelector<HTMLDivElement>("#pair-code")!;
+const pairingRequests = document.querySelector<HTMLDivElement>("#pairing-requests")!;
+const connectionText = document.querySelector<HTMLDivElement>("#connection-text")!;
+const connectionPill = document.querySelector<HTMLSpanElement>("#connection-pill")!;
+let serverRunning = false;
+let pairingPoll: number | undefined;
+let serverAddress = "";
+
+function renderPairingRequests(items: Array<{id:string;deviceName:string}>) {
+  pairingRequests.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("span");
+    empty.textContent = "No pending pairing requests.";
+    pairingRequests.append(empty);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "pairing-request";
+    const name = document.createElement("b");
+    name.textContent = item.deviceName || "Tablet";
+    const approve = document.createElement("button");
+    approve.textContent = "Allow";
+    approve.addEventListener("click", async () => {
+      approve.disabled = true;
+      try {
+        await invoke("approve_pairing", { id: item.id });
+        notify(`${item.deviceName} gekoppelt.`);
+        await refreshPairings();
+      } catch (error) {
+        notify(String(error));
+        approve.disabled = false;
+      }
+    });
+    const reject = document.createElement("button");
+    reject.className = "reject";
+    reject.textContent = "Reject";
+    reject.addEventListener("click", async () => {
+      try { await invoke("reject_pairing", { id: item.id }); await refreshPairings(); }
+      catch (error) { notify(String(error)); }
+    });
+    row.append(name, approve, reject);
+    pairingRequests.append(row);
+  }
+}
+
+async function refreshPairings() {
+  if (!serverRunning) return;
+  try {
+    const items = await invoke<Array<{id:string;deviceName:string}>>("get_pending_pairings");
+    renderPairingRequests(items);
+    if (items.length) {
+      connectionText.textContent = `${items.length} pairing request${items.length === 1 ? "" : "s"}`;
+      connectionPill.textContent = "Approval needed";
+      connectionPill.classList.add("pending");
+    } else {
+      connectionText.textContent = "Waiting for tablet";
+      connectionPill.textContent = "Online";
+      connectionPill.classList.remove("pending");
+    }
+  } catch (error) {
+    notify(String(error));
+  }
+}
+
+serverButton.addEventListener("click", async () => {
+  if (!("__TAURI_INTERNALS__" in window)) {
+    notify("Der lokale Server kann nur in der Windows-Desktop-App gestartet werden.");
+    return;
+  }
+  serverButton.disabled = true;
+  try {
+    if (!serverRunning) {
+      const info = await invoke<{address:string;port:number;url:string;pairingCode:string}>("start_connection_server");
+      serverRunning = true;
+      serverAddress = info.url;
+      serverTitle.textContent = "Server running";
+      serverUrl.textContent = info.url;
+      pairCode.textContent = info.pairingCode;
+      pairCode.hidden = false;
+      connectionText.textContent = "Waiting for tablet";
+      connectionPill.textContent = "Online";
+      serverButton.innerHTML = "Stop local connection <span>■</span>";
+      pairingPoll = window.setInterval(() => void refreshPairings(), 1500);
+      await refreshPairings();
+      notify("Lokaler Verbindungsserver gestartet.");
+    } else {
+      await invoke("stop_connection_server");
+      serverRunning = false;
+      if (pairingPoll) window.clearInterval(pairingPoll);
+      pairingPoll = undefined;
+      serverTitle.textContent = "Local server stopped";
+      serverUrl.textContent = "Start the server to show the tablet address.";
+      pairCode.hidden = true;
+      connectionText.textContent = "Server offline";
+      connectionPill.textContent = "Offline";
+      connectionPill.classList.remove("pending");
+      serverButton.innerHTML = "Start local connection <span>↗</span>";
+      renderPairingRequests([]);
+      notify("Lokaler Verbindungsserver gestoppt.");
+    }
+  } catch (error) {
+    notify(String(error));
+  } finally {
+    serverButton.disabled = false;
+  }
 });
-document.querySelector("#start-server")?.addEventListener("click", () => {
-  notify("The local pairing server is not implemented yet.");
+
+document.querySelector("#devices-nav")?.addEventListener("click", () => {
+  document.querySelector("#pairing-requests")?.scrollIntoView({ behavior: "smooth", block: "center" });
 });
 
 if ("__TAURI_INTERNALS__" in window) {
