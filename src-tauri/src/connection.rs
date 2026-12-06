@@ -248,7 +248,7 @@ async fn handle_socket(mut socket: WebSocket, token: String, state: HttpState) {
             Message::Ping(data) => { if socket.send(Message::Pong(data)).await.is_err() { break; } }
             Message::Close(_) => break,
             Message::Text(text) => {
-                if text.len() > 16_384 { let _ = socket.close().await; break; }
+                if text.len() > 16_384 { let _ = socket.send(Message::Close(None)).await; break; }
                 // Signaling messages are reserved for the next WebRTC transport milestone.
                 if text.as_str() == "ping" && socket.send(Message::Text("pong".into())).await.is_err() { break; }
             }
