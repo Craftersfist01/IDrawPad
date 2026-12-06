@@ -28,10 +28,14 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
     "shortDescription": "Wireless drawing surface for Windows",
-    "category": "GraphicsAndDesign"
+    "category": "GraphicsAndDesign",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }
