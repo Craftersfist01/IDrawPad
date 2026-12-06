@@ -7,7 +7,7 @@ const canvas = document.querySelector("#input-canvas");
 const ctx = canvas.getContext("2d", { alpha: true });
 
 let poll = null, signal = null, peer = null, inputChannel = null;
-let activePointerId = null, gestureStart = null, penInContact = false;
+let activePointerId = null, gestureStart = null, penInContact = false, lastActiveSample = null;
 let lastPoint = null, clearTimer = 0, frameFallback = 0, ghostGeneration = 0;
 const pointers = new Map();
 let transform = { x: 0, y: 0, scale: 1, rotation: 0 };
@@ -92,12 +92,13 @@ function metrics() {
 }
 function stopActive(phase, e) {
   if (activePointerId === null) return;
-  sendInput(phase, e); activePointerId = null; penInContact = false; lastPoint = null; scheduleGhostClear();
+  sendInput(phase, lastActiveSample || e); activePointerId = null; penInContact = false; lastActiveSample = null; lastPoint = null; scheduleGhostClear();
 }
 canvas.addEventListener("pointerdown", e => {
   e.preventDefault();
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+  if (e.pointerType === "touch" && penInContact) { pointers.delete(e.pointerId); return; }
   if (e.pointerType === "pen") {
     if (activePointerId !== null) stopActive("cancel", e);
     for (const [id, pointer] of pointers) if (pointer.type === "touch" && id !== e.pointerId) pointers.delete(id);
@@ -108,7 +109,7 @@ canvas.addEventListener("pointerdown", e => {
     return;
   }
   if (pointers.size === 1 && (e.pointerType !== "touch" || !penInContact)) {
-    activePointerId = e.pointerId; penInContact = e.pointerType === "pen";
+    activePointerId = e.pointerId; penInContact = e.pointerType === "pen"; lastActiveSample = e;
     ghostGeneration++; clearTimeout(clearTimer); clearTimeout(frameFallback); lastPoint = null;
     sendInput("down", e); drawGhost(e);
   }
@@ -129,7 +130,7 @@ canvas.addEventListener("pointermove", e => {
   }
   if (activePointerId === e.pointerId) {
     const samples = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [e];
-    for (const sample of (samples.length ? samples : [e])) { sendInput("move", sample); drawGhost(sample); }
+    for (const sample of (samples.length ? samples : [e])) { lastActiveSample = sample; sendInput("move", sample); drawGhost(sample); }
   }
 });
 function finishPointer(e, cancelled) {
@@ -146,7 +147,7 @@ window.addEventListener("blur", () => {
     const p = pointers.get(activePointerId);
     if (p) sendInput("cancel", { clientX: p.x, clientY: p.y, pressure: 0, pointerType: p.type });
   }
-  activePointerId = null; penInContact = false; pointers.clear(); gestureStart = null; lastPoint = null;
+  activePointerId = null; penInContact = false; lastActiveSample = null; pointers.clear(); gestureStart = null; lastPoint = null;
   sendRelease();
 });
 window.addEventListener("resize", resize);
