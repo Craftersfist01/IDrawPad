@@ -16,3 +16,12 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
+
+  windows-native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows native backend
+        run: cargo check --manifest-path src-tauri/Cargo.toml
