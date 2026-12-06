@@ -1,4 +1,7 @@
 import "./style.css";
+import { invoke } from "@tauri-apps/api/core";
+
+type CaptureSnapshot = { dataUrl: string; width: number; height: number };
 
 type Status = "offline" | "ready" | "connected";
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -19,7 +22,7 @@ app.innerHTML = `
       <header class="topbar"><div><span class="eyebrow">YOUR WORKSPACE</span><h1>Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="status-label">Not connected</span></div></header>
       <section class="welcome"><div><div class="eyebrow">WIRELESS DRAWING, WITHOUT THE CABLES</div><h2>Your iPad.<br><em>Your desktop.</em></h2><p>Turn your tablet into a precise wireless drawing surface for your PC.</p></div><div class="hero-art"><div class="monitor"><div class="monitor-screen"><div class="screen-window"><i></i><i></i><i></i></div><div class="screen-stroke"></div><div class="screen-stroke second"></div></div><div class="monitor-stand"></div></div><div class="tablet"><div class="tablet-screen"><div class="tablet-line"></div><div class="tablet-line two"></div></div><div class="pencil"></div></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div></section>
       <section class="grid">
-        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><button class="primary-button" id="select-area"><span>＋</span> Select screen area</button><div class="hint" id="capture-hint">Native Windows capture is the next integration milestone.</div></article>
+        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" /><button class="primary-button" id="select-area"><span>＋</span> Choose screen or window</button><div class="hint" id="capture-hint">Uses the native Windows Graphics Capture picker.</div></article>
         <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder"><div class="qr-lock">⌁</div><b>Waiting for desktop service</b><span>The local pairing server is not running yet.</span></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Not available yet</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server" disabled title="Implemented in a later milestone">Start local connection <span>↗</span></button><div class="hint">Pairing will require desktop approval. No cloud account.</div></article>
       </section>
       <section class="bottom-grid">
@@ -40,8 +43,36 @@ function notify(message: string) {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => toast.classList.remove("visible"), 3200);
 }
-document.querySelector("#select-area")?.addEventListener("click", () => {
-  notify("Screen capture is not wired up yet. This is the desktop UI foundation.");
+const captureButton = document.querySelector<HTMLButtonElement>("#select-area")!;
+const captureHint = document.querySelector<HTMLDivElement>("#capture-hint")!;
+const captureImage = document.querySelector<HTMLImageElement>("#capture-image")!;
+captureButton.addEventListener("click", async () => {
+  if (!( "__TAURI_INTERNALS__" in window)) {
+    notify("Die echte Bildschirmaufnahme funktioniert nur in der Windows-Desktop-App.");
+    return;
+  }
+
+  captureButton.disabled = true;
+  captureButton.innerHTML = "<span>…</span> Opening Windows picker";
+  captureHint.textContent = "Wähle jetzt einen Bildschirm oder ein Fenster aus.";
+  try {
+    const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
+    captureImage.src = snapshot.dataUrl;
+    captureImage.hidden = false;
+    captureHint.textContent = `Captured at ${snapshot.width} × ${snapshot.height} px · Windows Graphics Capture`;
+    notify("Bildschirm erfolgreich aufgenommen.");
+  } catch (error) {
+    const message = String(error);
+    if (message.toLowerCase().includes("abgebrochen") || message.toLowerCase().includes("interrupted")) {
+      captureHint.textContent = "Auswahl abgebrochen. Du kannst es erneut versuchen.";
+    } else {
+      captureHint.textContent = "Aufnahme fehlgeschlagen. Prüfe Windows-Berechtigungen und versuche es erneut.";
+      notify(message);
+    }
+  } finally {
+    captureButton.disabled = false;
+    captureButton.innerHTML = "<span>＋</span> Choose screen or window";
+  }
 });
 document.querySelector("#devices-nav")?.addEventListener("click", () => {
   notify("Device management arrives with local pairing.");
