@@ -25,7 +25,7 @@ app.innerHTML = `
       <header class="topbar"><div><span class="eyebrow">YOUR WORKSPACE</span><h1>Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="status-label">Not connected</span></div></header>
       <section class="welcome"><div><div class="eyebrow">WIRELESS DRAWING, WITHOUT THE CABLES</div><h2>Your iPad.<br><em>Your desktop.</em></h2><p>Turn your tablet into a precise wireless drawing surface for your PC.</p></div><div class="hero-art"><div class="monitor"><div class="monitor-screen"><div class="screen-window"><i></i><i></i><i></i></div><div class="screen-stroke"></div><div class="screen-stroke second"></div></div><div class="monitor-stand"></div></div><div class="tablet"><div class="tablet-screen"><div class="tablet-line"></div><div class="tablet-line two"></div></div><div class="pencil"></div></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div></section>
       <section class="grid">
-        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-stage" id="capture-stage"><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" hidden /><div class="region-overlay" id="region-overlay" hidden><div class="region-rect" id="region-rect"></div><span>Ziehe ein Rechteck über den gewünschten Bereich</span></div></div><button class="primary-button" id="select-area"><span>＋</span> Bildschirm oder Fenster auswählen</button><div class="region-actions"><button class="secondary-button region-button" id="region-button" hidden>Bereich ausschneiden</button><button class="secondary-button region-button" id="reset-region" hidden>Gesamte Aufnahme</button></div><div class="hint" id="capture-hint">Öffnet die native Windows-Auswahl für Bildschirm oder Fenster.</div></article>
+        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-stage" id="capture-stage"><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" hidden /></div><button class="primary-button" id="select-area"><span>＋</span> Bildschirm oder Fenster auswählen</button><div class="region-actions"><button class="secondary-button region-button" id="region-button" hidden>Bereich auswählen <span>F6</span></button><button class="secondary-button region-button" id="reset-region" hidden>Gesamte Aufnahme</button></div><div class="hint" id="capture-hint">Wähle zuerst einen Bildschirm oder ein Fenster für die Aufnahme.</div></article>
         <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder server-details" id="server-details"><div class="qr-lock">⌁</div><b id="server-title">Local server stopped</b><span id="server-url">Start the server to show the tablet address.</span><div class="pair-code" id="pair-code" hidden>------</div></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Server offline</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server">Start local connection <span>↗</span></button><div class="pairing-requests" id="pairing-requests"><span>No pending pairing requests.</span></div><div class="hint">Tablet and PC must be on the same Wi-Fi/LAN. Every new device needs desktop approval.</div></article>
       </section>
       <section class="bottom-grid">
@@ -51,8 +51,6 @@ const captureHint = document.querySelector<HTMLDivElement>("#capture-hint")!;
 const captureImage = document.querySelector<HTMLImageElement>("#capture-image")!;
 const regionButton = document.querySelector<HTMLButtonElement>("#region-button")!;
 const resetRegionButton = document.querySelector<HTMLButtonElement>("#reset-region")!;
-const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!;
-const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
 const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
 
 const rtcCanvas = document.createElement("canvas");
@@ -228,23 +226,6 @@ let selectedRegion: { x: number; y: number; width: number; height: number } | nu
 let liveCapture = false;
 let hasLiveFrame = false;
 let selectingRegion = false;
-let selectionStart: { x: number; y: number } | null = null;
-
-function getImageContentRect(): DOMRect {
-  const box = captureImage.getBoundingClientRect();
-  const imageRatio = captureImage.naturalWidth / captureImage.naturalHeight;
-  const boxRatio = box.width / box.height;
-  let width = box.width;
-  let height = box.height;
-  if (imageRatio > boxRatio) height = width / imageRatio;
-  else width = height * imageRatio;
-  return new DOMRect(
-    box.left + (box.width - width) / 2,
-    box.top + (box.height - height) / 2,
-    width,
-    height,
-  );
-}
 if ("__TAURI_INTERNALS__" in window) {
   void listen<CaptureFrameEvent>("capture-frame", ({ payload }) => {
     updateRtcFrame(payload.dataUrl);
@@ -258,7 +239,11 @@ if ("__TAURI_INTERNALS__" in window) {
       regionButton.hidden = false;
       notify("Kontinuierliche Aufnahme gestartet.");
     }
-    captureHint.textContent = `Live-Aufnahme · ${payload.width} × ${payload.height} px · ${payload.fps} FPS`;
+    if (!selectingRegion) {
+      captureHint.textContent = selectedRegion
+        ? `Live-Ausschnitt · ${payload.width} × ${payload.height} px · ${payload.fps} FPS`
+        : `Live-Aufnahme · ${payload.width} × ${payload.height} px · ${payload.fps} FPS`;
+    }
   });
   void listen<string>("capture-error", ({ payload }) => {
     liveCapture = false;
@@ -281,6 +266,8 @@ if ("__TAURI_INTERNALS__" in window) {
     captureButton.disabled = false;
     captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
   });
+  void listen("region-hotkey", () => { void startRegionSelection(); });
+  void listen<string>("region-hotkey-error", ({ payload }) => notify(payload));
 }
 
 captureButton.addEventListener("click", async () => {
@@ -305,7 +292,6 @@ captureButton.addEventListener("click", async () => {
       selectedRegion = null;
       delete captureStage.dataset.region;
       selectingRegion = false;
-      regionOverlay.hidden = true;
       regionButton.hidden = true;
       resetRegionButton.hidden = true;
       captureHint.textContent = "Wähle im Windows-Dialog einen Bildschirm oder ein Fenster aus.";
@@ -330,106 +316,44 @@ captureButton.addEventListener("click", async () => {
   }
 });
 
-regionButton.addEventListener("click", async () => {
-  if (!originalCapture) return;
-  selectingRegion = !selectingRegion;
-  if (selectingRegion) {
-    resetRegionButton.hidden = true;
-    selectedRegion = null;
-    if (liveCapture) {
-      await invoke("set_capture_region", { region: null });
-      captureImage.src = originalCapture;
-      await captureImage.decode();
-    }
-  }
-  regionOverlay.hidden = !selectingRegion;
-  regionButton.textContent = selectingRegion ? "Auswahl abbrechen" : "Bereich ausschneiden";
-  captureHint.textContent = selectingRegion
-    ? "Ziehe mit der Maus einen Rahmen auf dem Bild."
-    : "Bereichsauswahl beendet.";
-  if (!selectingRegion) selectionStart = null;
-});
-
-resetRegionButton.addEventListener("click", () => {
-  if (!originalCapture) return;
-  captureImage.src = originalCapture;
-  void invoke("set_capture_region", { region: null }).catch((error) => notify(String(error)));
-  delete captureStage.dataset.region;
-  resetRegionButton.hidden = true;
-  selectedRegion = null;
-  selectingRegion = false;
-  regionOverlay.hidden = true;
-  regionButton.textContent = "Bereich ausschneiden";
-  captureHint.textContent = "Gesamte Bildschirm- oder Fensteraufnahme wiederhergestellt.";
-});
-
-regionOverlay.addEventListener("pointerdown", (event) => {
-  if (!selectingRegion) return;
-  const bounds = getImageContentRect();
-  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
-  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
-  selectionStart = { x, y };
-  regionRect.style.left = `${x - captureStage.getBoundingClientRect().left}px`;
-  regionRect.style.top = `${y - captureStage.getBoundingClientRect().top}px`;
-  regionRect.style.width = "0px";
-  regionRect.style.height = "0px";
-  regionOverlay.setPointerCapture(event.pointerId);
-});
-
-regionOverlay.addEventListener("pointermove", (event) => {
-  if (!selectingRegion || !selectionStart) return;
-  const bounds = getImageContentRect();
-  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
-  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
-  const stage = captureStage.getBoundingClientRect();
-  regionRect.style.left = `${Math.min(selectionStart.x, x) - stage.left}px`;
-  regionRect.style.top = `${Math.min(selectionStart.y, y) - stage.top}px`;
-  regionRect.style.width = `${Math.abs(x - selectionStart.x)}px`;
-  regionRect.style.height = `${Math.abs(y - selectionStart.y)}px`;
-});
-
-regionOverlay.addEventListener("pointerup", async (event) => {
-  if (!selectingRegion || !selectionStart) return;
-  const bounds = getImageContentRect();
-  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
-  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
-  const left = Math.min(selectionStart.x, x);
-  const top = Math.min(selectionStart.y, y);
-  const width = Math.abs(x - selectionStart.x);
-  const height = Math.abs(y - selectionStart.y);
-  selectionStart = null;
-  if (width < 8 || height < 8) {
-    captureHint.textContent = "Auswahl zu klein. Ziehe einen größeren Bereich.";
+async function startRegionSelection() {
+  if (!liveCapture || !hasLiveFrame || selectingRegion) {
+    if (!liveCapture) notify("Wähle zuerst einen Bildschirm oder ein Fenster aus.");
     return;
   }
-
-  const imageBounds = getImageContentRect();
-  const scaleX = captureImage.naturalWidth / imageBounds.width;
-  const scaleY = captureImage.naturalHeight / imageBounds.height;
-  const sourceX = Math.round((left - imageBounds.left) * scaleX);
-  const sourceY = Math.round((top - imageBounds.top) * scaleY);
-  const sourceWidth = Math.max(1, Math.min((captureImage.naturalWidth - sourceX), Math.round(width * scaleX)));
-  const sourceHeight = Math.max(1, Math.min((captureImage.naturalHeight - sourceY), Math.round(height * scaleY)));
-  const bitmap = new Image();
-  bitmap.src = originalCapture;
+  selectingRegion = true;
+  regionButton.disabled = true;
+  captureHint.textContent = "Bereichsauswahl aktiv · Ziehen zum Auswählen, ESC zum Abbrechen.";
   try {
-    await bitmap.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.min(sourceWidth, bitmap.naturalWidth - sourceX);
-    canvas.height = Math.min(sourceHeight, bitmap.naturalHeight - sourceY);
-    if (canvas.width <= 0 || canvas.height <= 0) throw new Error("Ungültiger Auswahlbereich.");
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas ist nicht verfügbar.");
-    context.drawImage(bitmap, sourceX, sourceY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-    selectedRegion = { x: sourceX, y: sourceY, width: canvas.width, height: canvas.height };
-    captureStage.dataset.region = `${sourceX},${sourceY},${canvas.width},${canvas.height}`;
-    await invoke("set_capture_region", { region: selectedRegion });
-    captureImage.src = canvas.toDataURL("image/png");
+    const region = await invoke<{ x: number; y: number; width: number; height: number } | null>("select_capture_region");
+    if (region) {
+      selectedRegion = region;
+      captureStage.dataset.region = `${region.x},${region.y},${region.width},${region.height}`;
+      resetRegionButton.hidden = false;
+      captureHint.textContent = `Live-Ausschnitt: ${region.width} × ${region.height} px · ESC bricht die nächste Auswahl ab.`;
+    } else {
+      captureHint.textContent = "Auswahl abgebrochen. Der vorherige Aufnahmebereich bleibt erhalten.";
+    }
+  } catch (error) {
+    notify(String(error));
+    captureHint.textContent = "Bereich konnte nicht ausgewählt werden. Der vorherige Aufnahmebereich bleibt erhalten.";
+  } finally {
     selectingRegion = false;
-    regionOverlay.hidden = true;
-    regionButton.textContent = "Bereich ausschneiden";
-    resetRegionButton.hidden = false;
-    captureHint.textContent = `Live-Ausschnitt: ${canvas.width} × ${canvas.height} px (Position ${sourceX}, ${sourceY})`;
+    regionButton.disabled = false;
+  }
+}
+
+regionButton.addEventListener("click", () => { void startRegionSelection(); });
+
+resetRegionButton.addEventListener("click", async () => {
+  if (!originalCapture) return;
+  try {
+    await invoke("set_capture_region", { region: null });
+    captureImage.src = originalCapture;
+    delete captureStage.dataset.region;
+    resetRegionButton.hidden = true;
+    selectedRegion = null;
+    captureHint.textContent = "Gesamte Bildschirm- oder Fensteraufnahme wiederhergestellt.";
   } catch (error) {
     notify(String(error));
   }

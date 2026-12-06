@@ -43,6 +43,7 @@ struct ActiveCapture {
     width: u32,
     height: u32,
     region: Option<CaptureRegion>,
+    target: Option<crate::input::InputTarget>,
 }
 
 static ACTIVE_CAPTURE: Mutex<Option<ActiveCapture>> = Mutex::new(None);
@@ -394,6 +395,13 @@ fn run_live_capture_worker(app: AppHandle, stop: Arc<AtomicBool>) -> Result<(), 
         return Ok(());
     }
     crate::input::set_target(target)?;
+    {
+        let mut active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
+        let session = active.as_mut()
+            .filter(|session| Arc::ptr_eq(&session.stop, &stop))
+            .ok_or_else(|| "Die Bildschirmaufnahme wurde vorzeitig beendet.".to_string())?;
+        session.target = Some(target);
+    }
     if stop.load(Ordering::Relaxed) {
         crate::input::clear_target();
         return Ok(());
@@ -439,6 +447,7 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
             width: 0,
             height: 0,
             region: None,
+            target: None,
         });
     }
 
@@ -513,4 +522,47 @@ pub fn set_capture_region(region: Option<CaptureRegion>) -> Result<(), String> {
         session.region = None;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn select_capture_region() -> Result<Option<CaptureRegion>, String> {
+    let (target, capture_width, capture_height) = {
+        let active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
+        let session = active
+            .as_ref()
+            .ok_or_else(|| "Starte zuerst die Bildschirmaufnahme, bevor du einen Bereich auswählst.".to_string())?;
+        let target = session
+            .target
+            .ok_or_else(|| "Das Aufnahmeziel wird noch initialisiert. Bitte versuche es gleich erneut.".to_string())?;
+        (target, session.width, session.height)
+    };
+
+    let selection = crate::region_selector::select_region(crate::region_selector::ScreenBounds {
+        left: target.left,
+        top: target.top,
+        width: target.width,
+        height: target.height,
+    })?;
+    let Some(selection) = selection else {
+        return Ok(None);
+    };
+
+    let relative_left = (selection.left - target.left) as f64 / target.width as f64;
+    let relative_top = (selection.top - target.top) as f64 / target.height as f64;
+    let relative_right = (selection.left.saturating_add(selection.width as i32) - target.left) as f64
+        / target.width as f64;
+    let relative_bottom = (selection.top.saturating_add(selection.height as i32) - target.top) as f64
+        / target.height as f64;
+    let x = (relative_left * capture_width as f64).round() as u32;
+    let y = (relative_top * capture_height as f64).round() as u32;
+    let right = (relative_right * capture_width as f64).round() as u32;
+    let bottom = (relative_bottom * capture_height as f64).round() as u32;
+    let region = CaptureRegion {
+        x,
+        y,
+        width: right.saturating_sub(x),
+        height: bottom.saturating_sub(y),
+    };
+    set_capture_region(Some(region))?;
+    Ok(Some(region))
 }
