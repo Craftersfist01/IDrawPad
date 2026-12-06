@@ -225,15 +225,21 @@ fn send_mouse(dx: i32, dy: i32, flags: u32) -> Result<(), String> {
     Ok(())
 }
 
+fn map_normalized_point(x: f64, y: f64, left: i32, top: i32, width: u32, height: u32) -> (i32, i32) {
+    let x = x.clamp(0.0, 1.0);
+    let y = y.clamp(0.0, 1.0);
+    (
+        left.saturating_add((x * width.saturating_sub(1) as f64).round() as i32),
+        top.saturating_add((y * height.saturating_sub(1) as f64).round() as i32),
+    )
+}
+
 pub fn inject(input: PointerInput) -> Result<(), String> {
     if !input.x.is_finite() || !input.y.is_finite() || !input.pressure.is_finite() {
         return Err("Ungültige Stiftkoordinaten empfangen.".into());
     }
-    let x = input.x.clamp(0.0, 1.0);
-    let y = input.y.clamp(0.0, 1.0);
     let (left, top, width, height) = current_target_bounds()?;
-    let px = left.saturating_add((x * width.saturating_sub(1) as f64).round() as i32);
-    let py = top.saturating_add((y * height.saturating_sub(1) as f64).round() as i32);
+    let (px, py) = map_normalized_point(input.x, input.y, left, top, width, height);
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
     let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
     let virtual_width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
@@ -285,5 +291,27 @@ pub fn release() {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod coordinate_tests {
+    use super::map_normalized_point;
+
+    #[test]
+    fn maps_negative_monitor_origin() {
+        assert_eq!(map_normalized_point(0.0, 0.0, -1920, 0, 1920, 1080), (-1920, 0));
+        assert_eq!(map_normalized_point(1.0, 1.0, -1920, 0, 1920, 1080), (-1, 1079));
+    }
+
+    #[test]
+    fn maps_secondary_monitor_right_of_primary() {
+        assert_eq!(map_normalized_point(0.0, 0.0, 1920, 0, 2560, 1440), (1920, 0));
+        assert_eq!(map_normalized_point(1.0, 1.0, 1920, 0, 2560, 1440), (4479, 1439));
+    }
+
+    #[test]
+    fn clamps_out_of_range_input() {
+        assert_eq!(map_normalized_point(-2.0, 4.0, 100, 200, 400, 300), (100, 499));
     }
 }
