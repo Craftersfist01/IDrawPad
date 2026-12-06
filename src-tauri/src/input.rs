@@ -82,13 +82,23 @@ fn current_target_bounds() -> Result<(i32, i32, u32, u32), String> {
     Ok((target.left, target.top, target.width, target.height))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PointerInput {
     pub phase: String,
     pub x: f64,
     pub y: f64,
     pub pressure: f64,
+    #[serde(default)]
+    pub tilt_x: f64,
+    #[serde(default)]
+    pub tilt_y: f64,
+    #[serde(default)]
+    pub rotation: u32,
+    #[serde(default)]
+    pub eraser: bool,
+    #[serde(default)]
+    pub barrel: bool,
 }
 
 #[repr(C)]
@@ -156,13 +166,13 @@ fn ensure_pen_device() -> Option<usize> {
     Some(handle)
 }
 
-fn inject_pen(phase: &str, x: i32, y: i32, pressure: f64) -> bool {
+fn inject_pen(phase: &str, x: i32, y: i32, input: &PointerInput) -> bool {
     let Some(device) = ensure_pen_device() else { return false; };
     let flags = match phase {
         "down" => 0x0000_0001 | 0x0000_0002 | 0x0000_0004 | 0x0000_2000 | 0x0001_0000,
         "move" => 0x0000_0002 | 0x0000_0004 | 0x0000_2000 | 0x0002_0000,
         "up" => 0x0000_0002 | 0x0000_2000 | 0x0004_0000,
-        "cancel" => 0x0000_8000 | 0x0004_0000,
+        "cancel" => 0x0008_0000 | 0x0004_0000,
         _ => return false,
     };
     let info = PointerTypeInfo {
@@ -187,12 +197,14 @@ fn inject_pen(phase: &str, x: i32, y: i32, pressure: f64) -> bool {
                     performance_count: 0,
                     button_change_type: 0,
                 },
-                pen_flags: 0,
-                pen_mask: 0x0000_0001, // PEN_MASK_PRESSURE
-                pressure: (pressure.clamp(0.0, 1.0) * 1024.0).round() as u32,
-                rotation: 0,
-                tilt_x: 0,
-                tilt_y: 0,
+                pen_flags: (if input.barrel { 0x0000_0001 } else { 0 })
+                    | (if input.eraser { 0x0000_0004 } else { 0 }),
+                // Pressure, rotation, tilt X and tilt Y are supplied by the tablet.
+                pen_mask: 0x0000_000F,
+                pressure: (input.pressure.clamp(0.0, 1.0) * 1024.0).round() as u32,
+                rotation: input.rotation.min(359),
+                tilt_x: input.tilt_x.clamp(-90.0, 90.0).round() as i32,
+                tilt_y: input.tilt_y.clamp(-90.0, 90.0).round() as i32,
             },
         },
     };
@@ -237,7 +249,7 @@ fn map_normalized_point(x: f64, y: f64, left: i32, top: i32, width: u32, height:
 }
 
 pub fn inject(input: PointerInput) -> Result<(), String> {
-    if !input.x.is_finite() || !input.y.is_finite() || !input.pressure.is_finite() {
+    if !input.x.is_finite() || !input.y.is_finite() || !input.pressure.is_finite() || !input.tilt_x.is_finite() || !input.tilt_y.is_finite() {
         return Err("Ungültige Stiftkoordinaten empfangen.".into());
     }
     let (left, top, width, height) = current_target_bounds()?;
@@ -253,7 +265,7 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     match input.phase.as_str() {
         "down" => {
             release();
-            if inject_pen("down", px, py, input.pressure) {
+            if inject_pen("down", px, py, &input) {
                 ACTIVE_BACKEND.store(2, Ordering::SeqCst);
             } else {
                 ACTIVE_BACKEND.store(1, Ordering::SeqCst);
@@ -262,12 +274,12 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
             }
         }
         "move" => match ACTIVE_BACKEND.load(Ordering::SeqCst) {
-            2 => { if !inject_pen("move", px, py, input.pressure) { return Err("Windows hat die synthetische Stifteingabe abgelehnt.".into()); } }
+            2 => { if !inject_pen("move", px, py, &input) { return Err("Windows hat die synthetische Stifteingabe abgelehnt.".into()); } }
             _ => send_mouse(dx, dy, base)?,
         },
         "up" | "cancel" => {
             match ACTIVE_BACKEND.swap(0, Ordering::SeqCst) {
-                2 => { let _ = inject_pen(input.phase.as_str(), px, py, input.pressure); }
+                2 => { let _ = inject_pen(input.phase.as_str(), px, py, &input); }
                 1 => {
                     if LEFT_BUTTON_DOWN.swap(false, Ordering::SeqCst) {
                         send_mouse(dx, dy, base | MOUSEEVENTF_LEFTUP)?;
@@ -285,7 +297,7 @@ pub fn release() {
     match ACTIVE_BACKEND.swap(0, Ordering::SeqCst) {
         2 => {
             let (x, y) = LAST_POINT.lock().map(|point| *point).unwrap_or((0, 0));
-            let _ = inject_pen("up", x, y, 0.0);
+            let _ = inject_pen("up", x, y, &PointerInput::default());
         }
         1 => {
             if LEFT_BUTTON_DOWN.swap(false, Ordering::SeqCst) {
