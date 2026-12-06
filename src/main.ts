@@ -1,5 +1,8 @@
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+type CaptureFrameEvent = { dataUrl: string; width: number; height: number; frameNumber: number; fps: number };
 
 type CaptureSnapshot = { dataUrl: string; width: number; height: number };
 
@@ -52,6 +55,9 @@ const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!
 const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
 const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
 let originalCapture = "";
+let selectedRegion: { x: number; y: number; width: number; height: number } | null = null;
+let liveCapture = false;
+let hasLiveFrame = false;
 let selectingRegion = false;
 let selectionStart: { x: number; y: number } | null = null;
 
@@ -70,42 +76,77 @@ function getImageContentRect(): DOMRect {
     height,
   );
 }
+if ("__TAURI_INTERNALS__" in window) {
+  void listen<CaptureFrameEvent>("capture-frame", ({ payload }) => {
+    captureImage.src = payload.dataUrl;
+    captureImage.hidden = false;
+    if (!hasLiveFrame) {
+      originalCapture = payload.dataUrl;
+      hasLiveFrame = true;
+      regionButton.hidden = false;
+      notify("Kontinuierliche Aufnahme gestartet.");
+    }
+    captureHint.textContent = `Live-Aufnahme · ${payload.width} × ${payload.height} px · ${payload.fps} FPS`;
+  });
+  void listen<string>("capture-error", ({ payload }) => {
+    liveCapture = false;
+    captureButton.disabled = false;
+    captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
+    captureHint.textContent = "Die kontinuierliche Aufnahme wurde wegen eines Fehlers beendet.";
+    notify(payload);
+  });
+  void listen("capture-closed", () => {
+    liveCapture = false;
+    captureButton.disabled = false;
+    captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
+    captureHint.textContent = "Das Aufnahmefenster wurde geschlossen.";
+  });
+  void listen("capture-stopped", () => {
+    liveCapture = false;
+    captureButton.disabled = false;
+    captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
+  });
+}
+
 captureButton.addEventListener("click", async () => {
-  if (!( "__TAURI_INTERNALS__" in window)) {
-    notify("Die echte Bildschirmaufnahme funktioniert nur in der Windows-Desktop-App.");
+  if (!("__TAURI_INTERNALS__" in window)) {
+    notify("Die kontinuierliche Aufnahme funktioniert nur in der Windows-Desktop-App.");
     return;
   }
 
   captureButton.disabled = true;
-  captureButton.innerHTML = "<span>…</span> Windows-Auswahl wird geöffnet";
-  captureHint.textContent = "Wähle im Windows-Dialog einen vollständigen Bildschirm oder ein einzelnes Fenster aus.";
   try {
-    const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
-    originalCapture = snapshot.dataUrl;
-    selectingRegion = false;
-    selectionStart = null;
-    regionOverlay.hidden = true;
-    captureImage.src = originalCapture;
-    await captureImage.decode();
-    captureImage.hidden = false;
-    regionButton.hidden = false;
-    resetRegionButton.hidden = true;
-    regionButton.textContent = "Bereich ausschneiden";
-    delete captureStage.dataset.region;
-    captureHint.textContent = `Quelle aufgenommen: ${snapshot.width} × ${snapshot.height} px · Bildschirm oder Fenster`;
-    captureButton.innerHTML = "<span>＋</span> Andere Quelle auswählen";
-    notify("Bildschirm erfolgreich aufgenommen.");
+    if (liveCapture) {
+      await invoke("stop_live_capture");
+      captureHint.textContent = "Aufnahme wird beendet …";
+      liveCapture = false;
+    } else {
+      hasLiveFrame = false;
+      originalCapture = "";
+      selectedRegion = null;
+      delete captureStage.dataset.region;
+      selectingRegion = false;
+      regionOverlay.hidden = true;
+      regionButton.hidden = true;
+      resetRegionButton.hidden = true;
+      captureHint.textContent = "Wähle im Windows-Dialog einen Bildschirm oder ein Fenster aus.";
+      await invoke("start_live_capture");
+      liveCapture = true;
+      captureButton.innerHTML = "<span>■</span> Aufnahme stoppen";
+      captureHint.textContent = "Aufnahme läuft. Warte auf das erste Bild …";
+    }
   } catch (error) {
     const message = String(error);
     if (message.toLowerCase().includes("abgebrochen") || message.toLowerCase().includes("interrupted")) {
       captureHint.textContent = "Auswahl abgebrochen. Du kannst es erneut versuchen.";
     } else {
-      captureHint.textContent = "Aufnahme fehlgeschlagen. Prüfe Windows-Berechtigungen und versuche es erneut.";
+      captureHint.textContent = "Aufnahme konnte nicht gestartet werden.";
       notify(message);
     }
+    liveCapture = false;
+    captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
   } finally {
     captureButton.disabled = false;
-    captureButton.innerHTML = originalCapture ? "<span>＋</span> Andere Quelle auswählen" : "<span>＋</span> Bildschirm oder Fenster auswählen";
   }
 });
 
@@ -113,9 +154,7 @@ regionButton.addEventListener("click", async () => {
   if (!originalCapture) return;
   selectingRegion = !selectingRegion;
   if (selectingRegion) {
-    captureImage.src = originalCapture;
-    await captureImage.decode();
-      resetRegionButton.hidden = true;
+    resetRegionButton.hidden = true;
   }
   regionOverlay.hidden = !selectingRegion;
   regionButton.textContent = selectingRegion ? "Auswahl abbrechen" : "Bereich ausschneiden";
@@ -128,6 +167,7 @@ regionButton.addEventListener("click", async () => {
 resetRegionButton.addEventListener("click", () => {
   if (!originalCapture) return;
   captureImage.src = originalCapture;
+  void invoke("set_capture_region", { region: null }).catch((error) => notify(String(error)));
   delete captureStage.dataset.region;
   resetRegionButton.hidden = true;
   selectedRegion = null;
@@ -195,13 +235,15 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas ist nicht verfügbar.");
     context.drawImage(bitmap, sourceX, sourceY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    selectedRegion = { x: sourceX, y: sourceY, width: canvas.width, height: canvas.height };
     captureStage.dataset.region = `${sourceX},${sourceY},${canvas.width},${canvas.height}`;
+    await invoke("set_capture_region", { region: selectedRegion });
     captureImage.src = canvas.toDataURL("image/png");
     selectingRegion = false;
     regionOverlay.hidden = true;
-    regionButton.textContent = "Select region";
+    regionButton.textContent = "Bereich ausschneiden";
     resetRegionButton.hidden = false;
-    captureHint.textContent = `Aktiver Ausschnitt: ${canvas.width} × ${canvas.height} px (Position ${sourceX}, ${sourceY})`;
+    captureHint.textContent = `Live-Ausschnitt: ${canvas.width} × ${canvas.height} px (Position ${sourceX}, ${sourceY})`;
   } catch (error) {
     notify(String(error));
   }
