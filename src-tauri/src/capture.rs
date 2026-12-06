@@ -276,6 +276,7 @@ fn resolve_capture_target(
         return Ok(crate::input::InputTarget {
             left, top, width, height,
             window_handle: None,
+            window_process_id: None,
             monitor_handle: Some(monitor.as_raw_hmonitor() as usize),
         });
     }
@@ -314,12 +315,15 @@ fn resolve_capture_target(
     let rect = window.rect().map_err(|error| format!("Fenstergrenzen konnten nicht gelesen werden: {error}"))?;
     let width = (rect.right - rect.left).max(1) as u32;
     let height = (rect.bottom - rect.top).max(1) as u32;
+    let process_id = window.process_id()
+        .map_err(|error| format!("Prozess des ausgewählten Fensters konnte nicht gelesen werden: {error}"))?;
     Ok(crate::input::InputTarget {
         left: rect.left,
         top: rect.top,
         width,
         height,
         window_handle: Some(window.as_raw_hwnd() as usize),
+        window_process_id: Some(process_id),
         monitor_handle: None,
     })
 }
