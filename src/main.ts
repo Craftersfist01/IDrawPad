@@ -130,8 +130,9 @@ captureButton.addEventListener("click", async () => {
       regionButton.hidden = true;
       resetRegionButton.hidden = true;
       captureHint.textContent = "Wähle im Windows-Dialog einen Bildschirm oder ein Fenster aus.";
-      await invoke("start_live_capture");
       liveCapture = true;
+      captureButton.innerHTML = "<span>■</span> Aufnahme stoppen";
+      await invoke("start_live_capture");
       captureButton.innerHTML = "<span>■</span> Aufnahme stoppen";
       captureHint.textContent = "Aufnahme läuft. Warte auf das erste Bild …";
     }
@@ -155,6 +156,12 @@ regionButton.addEventListener("click", async () => {
   selectingRegion = !selectingRegion;
   if (selectingRegion) {
     resetRegionButton.hidden = true;
+    selectedRegion = null;
+    if (liveCapture) {
+      await invoke("set_capture_region", { region: null });
+      captureImage.src = originalCapture;
+      await captureImage.decode();
+    }
   }
   regionOverlay.hidden = !selectingRegion;
   regionButton.textContent = selectingRegion ? "Auswahl abbrechen" : "Bereich ausschneiden";
