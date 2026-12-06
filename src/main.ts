@@ -190,7 +190,7 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     notify(String(error));
   }
 });
-\ndocument.querySelector("#devices-nav")?.addEventListener("click", () => {
+document.querySelector("#devices-nav")?.addEventListener("click", () => {
   notify("Device management arrives with local pairing.");
 });
 document.querySelector("#start-server")?.addEventListener("click", () => {
