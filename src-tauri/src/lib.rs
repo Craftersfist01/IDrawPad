@@ -75,7 +75,9 @@ pub fn run() {
             get_pending_pairings,
             approve_pairing,
             reject_pairing,
-            get_connected_tablet_count
+            get_connected_tablet_count,
+            inject_pointer,
+            release_pointer
         ])
         .run(tauri::generate_context!())
         .expect("error while running IDrawPad");
