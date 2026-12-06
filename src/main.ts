@@ -307,12 +307,19 @@ function renderPairingRequests(items: Array<{id:string;deviceName:string}>) {
 async function refreshPairings() {
   if (!serverRunning) return;
   try {
-    const items = await invoke<Array<{id:string;deviceName:string}>>("get_pending_pairings");
+    const [items, connected] = await Promise.all([
+      invoke<Array<{id:string;deviceName:string}>>("get_pending_pairings"),
+      invoke<number>("get_connected_tablet_count"),
+    ]);
     renderPairingRequests(items);
     if (items.length) {
       connectionText.textContent = `${items.length} pairing request${items.length === 1 ? "" : "s"}`;
       connectionPill.textContent = "Approval needed";
       connectionPill.classList.add("pending");
+    } else if (connected > 0) {
+      connectionText.textContent = `${connected} tablet${connected === 1 ? "" : "s"} connected`;
+      connectionPill.textContent = "Connected";
+      connectionPill.classList.remove("pending");
     } else {
       connectionText.textContent = "Waiting for tablet";
       connectionPill.textContent = "Online";
