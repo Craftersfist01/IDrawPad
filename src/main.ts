@@ -69,9 +69,16 @@ let inputQueue: Promise<void> = Promise.resolve();
 let lastInputErrorAt = 0;
 let sourceCaptureWidth = 0;
 let sourceCaptureHeight = 0;
+let captureStopping = false;
+
+function queuePointerRelease() {
+  inputQueue = inputQueue.then(async () => {
+    await invoke("release_pointer");
+  }).catch(() => undefined);
+}
 
 function closeDesktopRtc() {
-  void invoke("release_pointer").catch(() => undefined);
+  queuePointerRelease();
   rtcInputChannel?.close();
   rtcInputChannel = null;
   rtcSocket?.close();
@@ -108,8 +115,9 @@ async function startDesktopRtc(token: string) {
 
   const peer = new RTCPeerConnection({ iceServers: [] });
   rtcPeer = peer;
-  rtcInputChannel = peer.createDataChannel("input", { ordered: true });
-  rtcInputChannel.onmessage = (event) => {
+  const inputChannel = peer.createDataChannel("input", { ordered: true });
+  rtcInputChannel = inputChannel;
+  inputChannel.onmessage = (event) => {
     // Tauri commands are asynchronous. Serialize them so an up/cancel can never
     // overtake earlier move events and leave a mouse or pen button held down.
     inputQueue = inputQueue.then(async () => {
@@ -136,13 +144,12 @@ async function startDesktopRtc(token: string) {
       }
     });
   };
-  rtcInputChannel.onopen = () => {
+  inputChannel.onopen = () => {
     const label = document.querySelector<HTMLSpanElement>("#status-label");
     if (label) label.textContent = "Tablet video + stylus input connected";
   };
-  rtcInputChannel.onclose = () => {
-    inputQueue = Promise.resolve();
-    void invoke("release_pointer").catch(() => undefined);
+  inputChannel.onclose = () => {
+    if (rtcInputChannel === inputChannel) queuePointerRelease();
   };
   rtcStream = rtcCanvas.captureStream(30);
   for (const track of rtcStream.getTracks()) peer.addTrack(track, rtcStream);
@@ -153,7 +160,7 @@ async function startDesktopRtc(token: string) {
       if (label) label.textContent = "Tablet video + input connected";
       notify("WebRTC-Livevideo ist verbunden.");
     } else if (peer.connectionState === "failed" || peer.connectionState === "disconnected") {
-      void invoke("release_pointer").catch(() => undefined);
+      if (rtcPeer === peer) queuePointerRelease();
       if (label) label.textContent = "Video connection interrupted";
     }
   };
@@ -186,7 +193,7 @@ async function startDesktopRtc(token: string) {
   socket.onclose = () => {
     if (rtcSocket === socket) {
       peer.close();
-      void invoke("release_pointer").catch(() => undefined);
+      queuePointerRelease();
       rtcInputChannel = null;
       rtcPeer = null;
       rtcStream?.getTracks().forEach((track) => track.stop());
@@ -255,19 +262,22 @@ if ("__TAURI_INTERNALS__" in window) {
   });
   void listen<string>("capture-error", ({ payload }) => {
     liveCapture = false;
-    captureButton.disabled = false;
+    captureStopping = true;
+    captureButton.disabled = true;
     captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
     captureHint.textContent = "Die kontinuierliche Aufnahme wurde wegen eines Fehlers beendet.";
     notify(payload);
   });
   void listen("capture-closed", () => {
     liveCapture = false;
-    captureButton.disabled = false;
+    captureStopping = true;
+    captureButton.disabled = true;
     captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
     captureHint.textContent = "Das Aufnahmefenster wurde geschlossen.";
   });
   void listen("capture-stopped", () => {
     liveCapture = false;
+    captureStopping = false;
     captureButton.disabled = false;
     captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
   });
@@ -282,10 +292,12 @@ captureButton.addEventListener("click", async () => {
   captureButton.disabled = true;
   try {
     if (liveCapture) {
+      captureStopping = true;
       await invoke("stop_live_capture");
       captureHint.textContent = "Aufnahme wird beendet …";
       liveCapture = false;
     } else {
+      captureStopping = false;
       hasLiveFrame = false;
       sourceCaptureWidth = 0;
       sourceCaptureHeight = 0;
@@ -311,9 +323,10 @@ captureButton.addEventListener("click", async () => {
       notify(message);
     }
     liveCapture = false;
+    captureStopping = false;
     captureButton.innerHTML = "<span>＋</span> Bildschirm oder Fenster auswählen";
   } finally {
-    captureButton.disabled = false;
+    captureButton.disabled = captureStopping;
   }
 });
 
