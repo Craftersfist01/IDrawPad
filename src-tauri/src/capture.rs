@@ -203,7 +203,8 @@ fn size_score(actual_width: u32, actual_height: u32, expected_width: u32, expect
 }
 
 fn monitor_bounds(monitor: &Monitor) -> Result<(i32, i32, u32, u32), String> {
-    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
     let handle = HMONITOR(monitor.as_raw_hmonitor());
     if !unsafe { GetMonitorInfoW(handle, &mut info).as_bool() } {
         return Err("Windows konnte die Position des ausgewählten Monitors nicht ermitteln.".into());
