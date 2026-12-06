@@ -22,7 +22,7 @@ app.innerHTML = `
       <header class="topbar"><div><span class="eyebrow">YOUR WORKSPACE</span><h1>Overview</h1></div><div class="top-status"><span class="status-dot"></span><span id="status-label">Not connected</span></div></header>
       <section class="welcome"><div><div class="eyebrow">WIRELESS DRAWING, WITHOUT THE CABLES</div><h2>Your iPad.<br><em>Your desktop.</em></h2><p>Turn your tablet into a precise wireless drawing surface for your PC.</p></div><div class="hero-art"><div class="monitor"><div class="monitor-screen"><div class="screen-window"><i></i><i></i><i></i></div><div class="screen-stroke"></div><div class="screen-stroke second"></div></div><div class="monitor-stand"></div></div><div class="tablet"><div class="tablet-screen"><div class="tablet-line"></div><div class="tablet-line two"></div></div><div class="pencil"></div></div><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div></div></section>
       <section class="grid">
-        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" hidden /><button class="primary-button" id="select-area"><span>＋</span> Choose screen or window</button><div class="hint" id="capture-hint">Uses the native Windows Graphics Capture picker.</div></article>
+        <article class="panel setup-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 01</span><h3>Choose your workspace</h3></div><span class="step-number">01</span></div><p class="muted">Select the part of your desktop that should appear on your tablet.</p><div class="capture-stage" id="capture-stage"><div class="capture-preview"><div class="capture-top"><span></span><span></span><span></span><label>Desktop preview</label></div><div class="capture-content"><div class="fake-window"><div class="fake-toolbar"></div><div class="fake-canvas"><div class="fake-art"></div><div class="selection-frame"><b>SELECTED AREA</b><i></i><i></i><i></i><i></i></div></div></div></div><img class="capture-image" id="capture-image" alt="Captured Windows screen preview" hidden /><div class="region-overlay" id="region-overlay" hidden><div class="region-rect" id="region-rect"></div><span>Ziehe ein Rechteck über den gewünschten Bereich</span></div></div><button class="primary-button" id="select-area"><span>＋</span> Choose screen or window</button><div class="region-actions"><button class="secondary-button region-button" id="region-button" hidden>Select region</button><button class="secondary-button region-button" id="reset-region" hidden>Reset crop</button></div><div class="hint" id="capture-hint">Uses the native Windows Graphics Capture picker.</div></article>
         <article class="panel connect-panel"><div class="panel-heading"><div><span class="eyebrow">STEP 02</span><h3>Connect a device</h3></div><span class="step-number">02</span></div><p class="muted">Open the local tablet page on your iPad or Android tablet.</p><div class="qr-placeholder"><div class="qr-lock">⌁</div><b>Waiting for desktop service</b><span>The local pairing server is not running yet.</span></div><div class="connect-row"><div><small>CONNECTION</small><b id="connection-text">Not available yet</b></div><span class="connection-pill" id="connection-pill">Offline</span></div><button class="secondary-button" id="start-server" disabled title="Implemented in a later milestone">Start local connection <span>↗</span></button><div class="hint">Pairing will require desktop approval. No cloud account.</div></article>
       </section>
       <section class="bottom-grid">
@@ -46,6 +46,14 @@ function notify(message: string) {
 const captureButton = document.querySelector<HTMLButtonElement>("#select-area")!;
 const captureHint = document.querySelector<HTMLDivElement>("#capture-hint")!;
 const captureImage = document.querySelector<HTMLImageElement>("#capture-image")!;
+const regionButton = document.querySelector<HTMLButtonElement>("#region-button")!;
+const resetRegionButton = document.querySelector<HTMLButtonElement>("#reset-region")!;
+const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!;
+const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
+const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
+let originalCapture = "";
+let selectingRegion = false;
+let selectionStart: { x: number; y: number } | null = null;
 captureButton.addEventListener("click", async () => {
   if (!( "__TAURI_INTERNALS__" in window)) {
     notify("Die echte Bildschirmaufnahme funktioniert nur in der Windows-Desktop-App.");
@@ -74,7 +82,94 @@ captureButton.addEventListener("click", async () => {
     captureButton.innerHTML = "<span>＋</span> Choose screen or window";
   }
 });
-document.querySelector("#devices-nav")?.addEventListener("click", () => {
+
+regionButton.addEventListener("click", () => {
+  if (!originalCapture) return;
+  selectingRegion = !selectingRegion;
+  regionOverlay.hidden = !selectingRegion;
+  regionButton.textContent = selectingRegion ? "Cancel selection" : "Select region";
+  captureHint.textContent = selectingRegion
+    ? "Ziehe mit der Maus einen Rahmen auf dem Bild."
+    : "Bereichsauswahl beendet.";
+  if (!selectingRegion) selectionStart = null;
+});
+
+resetRegionButton.addEventListener("click", () => {
+  if (!originalCapture) return;
+  captureImage.src = originalCapture;
+  resetRegionButton.hidden = true;
+  captureHint.textContent = "Originalaufnahme wiederhergestellt.";
+});
+
+regionOverlay.addEventListener("pointerdown", (event) => {
+  if (!selectingRegion) return;
+  const bounds = captureImage.getBoundingClientRect();
+  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
+  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
+  selectionStart = { x, y };
+  regionRect.style.left = `${x - captureStage.getBoundingClientRect().left}px`;
+  regionRect.style.top = `${y - captureStage.getBoundingClientRect().top}px`;
+  regionRect.style.width = "0px";
+  regionRect.style.height = "0px";
+  regionOverlay.setPointerCapture(event.pointerId);
+});
+
+regionOverlay.addEventListener("pointermove", (event) => {
+  if (!selectingRegion || !selectionStart) return;
+  const bounds = captureImage.getBoundingClientRect();
+  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
+  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
+  const stage = captureStage.getBoundingClientRect();
+  regionRect.style.left = `${Math.min(selectionStart.x, x) - stage.left}px`;
+  regionRect.style.top = `${Math.min(selectionStart.y, y) - stage.top}px`;
+  regionRect.style.width = `${Math.abs(x - selectionStart.x)}px`;
+  regionRect.style.height = `${Math.abs(y - selectionStart.y)}px`;
+});
+
+regionOverlay.addEventListener("pointerup", async (event) => {
+  if (!selectingRegion || !selectionStart) return;
+  const bounds = captureImage.getBoundingClientRect();
+  const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
+  const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
+  const left = Math.min(selectionStart.x, x);
+  const top = Math.min(selectionStart.y, y);
+  const width = Math.abs(x - selectionStart.x);
+  const height = Math.abs(y - selectionStart.y);
+  selectionStart = null;
+  if (width < 8 || height < 8) {
+    captureHint.textContent = "Auswahl zu klein. Ziehe einen größeren Bereich.";
+    return;
+  }
+
+  const imageBounds = captureImage.getBoundingClientRect();
+  const scaleX = captureImage.naturalWidth / imageBounds.width;
+  const scaleY = captureImage.naturalHeight / imageBounds.height;
+  const sourceX = Math.round((left - imageBounds.left) * scaleX);
+  const sourceY = Math.round((top - imageBounds.top) * scaleY);
+  const sourceWidth = Math.max(1, Math.round(width * scaleX));
+  const sourceHeight = Math.max(1, Math.round(height * scaleY));
+  const bitmap = new Image();
+  bitmap.src = originalCapture;
+  try {
+    await bitmap.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(sourceWidth, bitmap.naturalWidth - sourceX);
+    canvas.height = Math.min(sourceHeight, bitmap.naturalHeight - sourceY);
+    if (canvas.width <= 0 || canvas.height <= 0) throw new Error("Ungültiger Auswahlbereich.");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas ist nicht verfügbar.");
+    context.drawImage(bitmap, sourceX, sourceY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    captureImage.src = canvas.toDataURL("image/png");
+    selectingRegion = false;
+    regionOverlay.hidden = true;
+    regionButton.textContent = "Select region";
+    resetRegionButton.hidden = false;
+    captureHint.textContent = `Ausgewählter Bereich: ${canvas.width} × ${canvas.height} px`;
+  } catch (error) {
+    notify(String(error));
+  }
+});
+\ndocument.querySelector("#devices-nav")?.addEventListener("click", () => {
   notify("Device management arrives with local pairing.");
 });
 document.querySelector("#start-server")?.addEventListener("click", () => {
