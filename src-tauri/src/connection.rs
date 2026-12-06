@@ -130,9 +130,11 @@ pub fn start(server: &ConnectionServer) -> Result<ServerInfo, String> {
             let Ok(runtime) = tokio::runtime::Builder::new_multi_thread().enable_all().build() else { return; };
             runtime.block_on(async move {
                 let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
-                let server = axum::serve(listener, app)
-                    .with_graceful_shutdown(async { let _ = shutdown_rx.await; });
-                let _ = server.await;
+                let server = axum::serve(listener, app);
+                tokio::select! {
+                    _ = shutdown_rx => {},
+                    _ = server => {},
+                }
             });
         })
         .map_err(|error| format!("Serverthread konnte nicht gestartet werden: {error}"))?;
@@ -343,12 +345,16 @@ async fn handle_socket(mut socket: WebSocket, token: String, role: String, peer_
         let Ok(mut inner) = state.inner.lock() else { return; };
         let peers = inner.peers.entry(token.clone()).or_default();
         if peers.len() >= 2 || peers.values().any(|peer| peer.role == role) {
-            let _ = socket.send(Message::Close(None)).await;
-            return;
+            None
+        } else {
+            let existing_roles: Vec<String> = peers.values().map(|peer| peer.role.clone()).collect();
+            peers.insert(peer_id.clone(), PeerSender { role: role.clone(), tx: tx.clone() });
+            Some(existing_roles)
         }
-        let existing_roles: Vec<String> = peers.values().map(|peer| peer.role.clone()).collect();
-        peers.insert(peer_id.clone(), PeerSender { role: role.clone(), tx: tx.clone() });
-        existing_roles
+    };
+    let Some(peer_available) = peer_available else {
+        let _ = socket.send(Message::Close(None)).await;
+        return;
     };
     for existing_role in peer_available {
         let message = serde_json::json!({"type":"peer-available","role":existing_role}).to_string();
@@ -398,9 +404,12 @@ async fn handle_socket(mut socket: WebSocket, token: String, role: String, peer_
     }
 
     if let Ok(mut inner) = state.inner.lock() {
-        if let Some(peers) = inner.peers.get_mut(&token) {
+        let remove_group = if let Some(peers) = inner.peers.get_mut(&token) {
             peers.remove(&peer_id);
-            if peers.is_empty() { inner.peers.remove(&token); }
-        }
+            peers.is_empty()
+        } else {
+            false
+        };
+        if remove_group { inner.peers.remove(&token); }
     }
 }
