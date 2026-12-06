@@ -84,7 +84,7 @@ fn capture_snapshot_inner() -> Result<CaptureSnapshot, Box<dyn Error + Send + Sy
 
     // Capture::start returns after the first frame because the handler stops itself.
     SnapshotCapture::start(settings)
-        .map_err(|error| format!("Windows Graphics Capture konnte nicht gestartet werden: {error}"))?;
+        .map_err(|error| std::io::Error::other(format!("Windows Graphics Capture konnte nicht gestartet werden: {error}")))?;
 
     let bytes = fs::read(&output_path)?;
     let _ = fs::remove_file(&output_path);
