@@ -25,7 +25,18 @@ function resize() {
 }
 function pointFromEvent(e: PointerEvent): Point {
   const rect = canvas.getBoundingClientRect();
-  return { x: e.clientX - rect.left, y: e.clientY - rect.top, pressure: e.pressure || 0.5, time: performance.now() };
+  const screenX = e.clientX - rect.left;
+  const screenY = e.clientY - rect.top;
+  // Store points in workspace coordinates so the preview follows the transformed video.
+  const cx = window.innerWidth / 2 + transform.x;
+  const cy = window.innerHeight / 2 + transform.y;
+  const dx = screenX - cx;
+  const dy = screenY - cy;
+  const cos = Math.cos(-transform.rotation);
+  const sin = Math.sin(-transform.rotation);
+  const x = (dx * cos - dy * sin) / transform.scale + window.innerWidth / 2;
+  const y = (dx * sin + dy * cos) / transform.scale + window.innerHeight / 2;
+  return { x, y, pressure: e.pressure || 0.5, time: performance.now() };
 }
 function drawStroke(stroke: Stroke, color: string, width = 2.2) {
   if (!stroke.points.length) return;
