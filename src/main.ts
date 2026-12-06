@@ -63,6 +63,7 @@ let rtcPeer: RTCPeerConnection | null = null;
 let rtcSocket: WebSocket | null = null;
 let rtcStream: MediaStream | null = null;
 let rtcOfferStarted = false;
+let rtcFramePending = false;
 
 function closeDesktopRtc() {
   rtcSocket?.close();
@@ -152,7 +153,10 @@ async function startDesktopRtc(token: string) {
 function updateRtcFrame(dataUrl: string) {
   if (!rtcContext) return;
   const image = new Image();
+  if (rtcFramePending) return;
+  rtcFramePending = true;
   image.onload = () => {
+    rtcFramePending = false;
     const scale = Math.min(1, 1920 / image.naturalWidth, 1080 / image.naturalHeight);
     const width = Math.max(1, Math.round(image.naturalWidth * scale));
     const height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -162,6 +166,7 @@ function updateRtcFrame(dataUrl: string) {
     }
     rtcContext.drawImage(image, 0, 0, width, height);
   };
+  image.onerror = () => { rtcFramePending = false; };
   image.src = dataUrl;
 }
 let originalCapture = "";
