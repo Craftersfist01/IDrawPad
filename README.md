@@ -1,10 +1,12 @@
 # IDrawPad
 
-**Wireless drawing surface for Windows.** Use an iPad or Android tablet as a low-latency input surface for a selected region of your PC screen.
+**Wireless drawing surface for Windows (early prototype).** Stream a selected screen or window to an iPad or Android tablet and forward stylus input over a direct local-network WebRTC connection.
 
 ## Status
 
-Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, session-scoped tokens, and an authenticated WebSocket signaling relay. The desktop converts the live capture preview into a browser MediaStream and negotiates a direct WebRTC video track with the tablet. Signaling and ICE gathering are local-network only; no STUN/TURN relay or cloud service is configured. The tablet sends ordered pointer events through a dedicated WebRTC data channel. Apple Pencil/stylus pressure, tilt, barrel-button state, rotation and eraser state are forwarded to Windows synthetic pen input where supported; a SendInput mouse fallback is used on systems where synthetic pen injection is unavailable (without pressure/tilt/eraser semantics). Coalesced pointer samples are forwarded, touch palms are ignored while the pen is in contact, and contact is released on cancellation, focus loss or connection teardown. The tablet includes an immediate ghost-stroke preview and two-finger pan/zoom/rotation. Ghost strokes are cleared after the desktop video responds; pixel-perfect reconciliation is still planned.
+Early prototype. The Windows desktop app uses the native Windows Graphics Capture picker for continuous screen or window capture (up to 30 FPS), live preview, start/stop controls, and rectangular cropping. A local pairing server serves the tablet page and requires a temporary six-digit code plus explicit approval on the PC; failed codes are limited to five attempts per client IP per minute. The desktop streams the capture preview to the tablet over a direct WebRTC video track and receives ordered pointer events over a separate data channel. No STUN/TURN relay or cloud service is configured.
+
+On Windows, stylus pressure, tilt, barrel button, rotation, and eraser state are passed to synthetic pen input where supported. A mouse fallback is used when synthetic pen injection is unavailable, without pressure, tilt, or eraser semantics. Coalesced pointer samples are forwarded in order, touch input is ignored while the pen is in contact, and input releases are serialized on disconnect to avoid leaving contact active. The tablet provides an immediate ghost-stroke preview and two-finger pan/zoom/rotation; pixel-level reconciliation with the desktop image is still planned.
 
 ## Product decisions
 
@@ -67,8 +69,8 @@ Completed:
 Remaining:
 1. Validate target-aware coordinate mapping on mixed-DPI multi-monitor setups and unusual window types.
 2. Add pixel-level ghost-stroke reconciliation against the returning desktop image and tune input latency.
-4. Network diagnostics and optional relay support for networks that block direct peers.
-5. Code-sign the Windows installer for public distribution.
+3. Add network diagnostics and optional relay support for networks that block direct peers.
+4. Code-sign the Windows installer for public distribution.
 
 ## Manual stylus validation
 
@@ -82,7 +84,9 @@ The automated CI checks compile the frontend and Windows native backend. Real Ap
 
 ## Security requirements
 
-The LAN service requires a temporary pairing code and explicit desktop approval, issues an unpredictable session token, and accepts authenticated WebSocket sessions. It binds to the host's network interfaces and should only be used on a trusted private LAN. The current HTTP/WebSocket transport is not encrypted; do not use it on untrusted networks or expose it to the public internet. WebRTC video now uses a direct peer connection with host ICE candidates only. Pairing and signaling currently use plain HTTP/WebSocket, so use them only on a trusted private LAN. WebRTC media itself is encrypted by DTLS-SRTP. Direct host-candidate connectivity may still be blocked by Windows Firewall or restrictive Wi-Fi client isolation. The native input backend uses Windows synthetic pen injection with pressure data where the Windows API is available, and SendInput mouse fallback otherwise. It releases active pen/mouse contact when the data channel or peer disconnects. Crop offsets are mapped back into the original capture. Native input now resolves the selected capture item against Windows monitor metadata or a matching top-level window. It maps to the monitor/window bounds, refreshes a window rectangle while drawing, supports negative virtual-desktop coordinates and uses the virtual-screen range for SendInput. Crop offsets are converted back to the full capture before native mapping. If the selected target cannot be identified uniquely, input is blocked rather than sent to the primary display. Runtime validation on real mixed-DPI and multi-monitor systems is still required.
+The LAN service requires a temporary pairing code and explicit desktop approval, issues an unpredictable token for each approved pairing, and accepts authenticated WebSocket sessions. It limits failed pairing codes to five attempts per client IP per minute. The server binds to one detected local address, not every network interface. Pairing and signaling use unencrypted HTTP/WebSocket; use them only on a trusted private LAN and never expose the service to the public internet. WebRTC media is encrypted by DTLS-SRTP, but direct host-candidate connectivity may be blocked by Windows Firewall or Wi-Fi client isolation. Stopping the local server invalidates its pairing tokens.
+
+The native input backend uses Windows synthetic pen injection when available and SendInput mouse fallback otherwise. It releases active contact on cancellation, focus loss, or connection teardown. Capture coordinates are mapped to a uniquely identified monitor or top-level window, including negative virtual-desktop coordinates; crop offsets are mapped back to the full capture. If the target cannot be uniquely identified, input is blocked rather than sent to the primary display. Mixed-DPI and multi-monitor behavior still requires validation on real hardware.
 
 ## License
 
