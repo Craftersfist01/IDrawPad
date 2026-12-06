@@ -279,9 +279,8 @@ captureButton.addEventListener("click", async () => {
       captureHint.textContent = "Wähle im Windows-Dialog einen Bildschirm oder ein Fenster aus.";
       liveCapture = true;
       captureButton.innerHTML = "<span>■</span> Aufnahme stoppen";
+      captureHint.textContent = "Warte auf die Windows-Auswahl …";
       await invoke("start_live_capture");
-      captureButton.innerHTML = "<span>■</span> Aufnahme stoppen";
-      captureHint.textContent = "Aufnahme läuft. Warte auf das erste Bild …";
     }
   } catch (error) {
     const message = String(error);
