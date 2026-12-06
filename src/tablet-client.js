@@ -109,6 +109,7 @@ canvas.addEventListener("pointerdown", e => {
     return;
   }
   if (pointers.size === 1 && (e.pointerType !== "touch" || !penInContact)) {
+    if (!inputChannel || inputChannel.readyState !== "open") { setStatus("Stifteingabe noch nicht verbunden"); return; }
     activePointerId = e.pointerId; penInContact = e.pointerType === "pen"; lastActiveSample = e;
     ghostGeneration++; clearTimeout(clearTimer); clearTimeout(frameFallback); lastPoint = null;
     sendInput("down", e); drawGhost(e);
