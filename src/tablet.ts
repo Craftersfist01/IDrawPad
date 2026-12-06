@@ -47,6 +47,10 @@ function drawStroke(stroke: Stroke, color: string, width = 2.2) {
 function render() {
   const w = window.innerWidth, h = window.innerHeight;
   ctx.clearRect(0, 0, w, h);
+  document.documentElement.style.setProperty("--pan-x", `${transform.x}px`);
+  document.documentElement.style.setProperty("--pan-y", `${transform.y}px`);
+  document.documentElement.style.setProperty("--zoom", String(transform.scale));
+  document.documentElement.style.setProperty("--rotation", `${transform.rotation}rad`);
   ctx.save();
   ctx.translate(w / 2 + transform.x, h / 2 + transform.y);
   ctx.rotate(transform.rotation);
@@ -129,7 +133,9 @@ function chooseOverlay() {
   let luminance = 0;
   for (let i = 0; i < data.length; i += 4) luminance += .2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2];
   const average = luminance / (data.length / 4);
-  previewColor = average > 127 ? "rgba(24,25,28,.50)" : "rgba(255,255,255,.50)";
+  const overlay = average > 127 ? "rgba(24,25,28,.50)" : "rgba(255,255,255,.50)";
+  document.documentElement.style.setProperty("--overlay-color", overlay);
+  previewColor = average > 127 ? "rgba(24,25,28,.58)" : "rgba(255,255,255,.58)";
 }
 video.addEventListener("loadeddata", () => { status.textContent = "Live desktop stream connected"; chooseOverlay(); });
 video.addEventListener("timeupdate", chooseOverlay);
