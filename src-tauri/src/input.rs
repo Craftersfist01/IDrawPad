@@ -6,7 +6,6 @@ use windows_sys::Win32::UI::{
         MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
         MOUSEEVENTF_VIRTUALDESK,
     },
-    WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
 };
 
 static LEFT_BUTTON_DOWN: AtomicBool = AtomicBool::new(false);
@@ -47,8 +46,6 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     }
     let x = input.x.clamp(0.0, 1.0);
     let y = input.y.clamp(0.0, 1.0);
-    let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-    let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
     let dx = (x * 65_535.0).round() as i32;
     let dy = (y * 65_535.0).round() as i32;
     let base = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
@@ -61,10 +58,13 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
             }
         }
         "move" => {
-            let _ = (width, height); // Absolute virtual-desktop coordinates are normalized by Windows.
             send_mouse(dx, dy, base)?;
         }
-        "up" | "cancel" => release(),
+        "up" | "cancel" => {
+            if LEFT_BUTTON_DOWN.swap(false, Ordering::SeqCst) {
+                send_mouse(dx, dy, base | MOUSEEVENTF_LEFTUP)?;
+            }
+        },
         _ => return Err("Unbekanntes Eingabeereignis.".into()),
     }
     Ok(())
