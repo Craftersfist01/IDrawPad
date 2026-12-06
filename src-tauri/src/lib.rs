@@ -64,28 +64,26 @@ fn get_connected_tablet_count(server: tauri::State<'_, connection::ConnectionSer
 }
 
 
-#[cfg(target_os = "windows")]
-#[tauri::command]
-fn inject_pointer(input: input::PointerInput) -> Result<(), String> {
-    input::inject(input)
-}
-
-#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 fn inject_pointer(input: serde_json::Value) -> Result<(), String> {
-    let _ = input;
-    Err("Native Eingabe ist derzeit nur unter Windows verfügbar.".into())
+    #[cfg(target_os = "windows")]
+    {
+        let parsed: input::PointerInput = serde_json::from_value(input)
+            .map_err(|error| format!("Ungültige Stifteingabe: {error}"))?;
+        input::inject(parsed)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = input;
+        Err("Native Eingabe ist derzeit nur unter Windows verfügbar.".into())
+    }
 }
 
-#[cfg(target_os = "windows")]
 #[tauri::command]
 fn release_pointer() {
+    #[cfg(target_os = "windows")]
     input::release();
 }
-
-#[cfg(not(target_os = "windows"))]
-#[tauri::command]
-fn release_pointer() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
