@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype. The Windows desktop app now includes a native Windows Graphics Capture picker for choosing a display or application window and taking a one-frame PNG preview. Rectangular region selection, persistent live capture, LAN pairing, WebRTC transport and native mouse injection remain future milestones.
+Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker for choosing a display or application window, continuous frame capture (up to 30 FPS), JPEG preview events to the Tauri frontend, start/stop controls, and native rectangular cropping while capture is running. The current frame bridge is for the desktop preview only; LAN pairing, WebRTC transport and native mouse injection remain future milestones.
 
 ## Product decisions
 
