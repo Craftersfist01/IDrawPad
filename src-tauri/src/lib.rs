@@ -56,6 +56,11 @@ fn reject_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: St
     connection::reject(&server, id)
 }
 
+#[tauri::command]
+fn get_connected_tablet_count(server: tauri::State<'_, connection::ConnectionServer>) -> Result<usize, String> {
+    connection::connected_count(&server)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -69,7 +74,8 @@ pub fn run() {
             stop_connection_server,
             get_pending_pairings,
             approve_pairing,
-            reject_pairing
+            reject_pairing,
+            get_connected_tablet_count
         ])
         .run(tauri::generate_context!())
         .expect("error while running IDrawPad");
