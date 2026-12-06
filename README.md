@@ -48,7 +48,7 @@ Der Windows-Installer wird als NSIS-Setup-Datei (`.exe`) gebaut und installiert 
 - Der Installer verwendet dauerhaft dieselbe Tauri-App-ID: `com.idrawpad.desktop`.
 - Eine neuere Version wird mit ihrem neuen Setup über die vorhandene Installation installiert. Die feste App-ID sorgt dafür, dass Windows dieselbe Anwendung erkennt.
 - Ein manueller Start des Workflows **Windows Installer** unter GitHub Actions baut einen Installer als herunterladbares Workflow-Artefakt.
-- Für eine öffentliche Version wird ein Git-Tag gesetzt, das exakt zur Versionsnummer in `src-tauri/tauri.conf.json` passt. Aktuell wäre das `v0.1.0`. Der Workflow baut dann den Installer und hängt ihn automatisch an ein GitHub Release.
+- Für eine öffentliche Version wird ein Git-Tag gesetzt, das exakt zur Versionsnummer in `src-tauri/tauri.conf.json` passt. Aktuell ist das `v0.1.1`. Der Workflow baut dann den Installer und hängt ihn automatisch an ein GitHub Release.
 
 Beispiel für ein neues Release nach Erhöhung der Versionsnummer:
 

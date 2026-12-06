@@ -18,7 +18,7 @@ app.innerHTML = `
       <button class="nav-item" id="devices-nav"><span class="nav-icon">▣</span> Devices <span class="nav-count">0</span></button>
       <div class="sidebar-bottom">
         <div class="local-card"><span class="pulse"></span><div><b>Local mode</b><small>No cloud connection</small></div></div>
-        <div class="version">IDrawPad <span>v0.1.0 · Prototype</span></div>
+        <div class="version">IDrawPad <span>v0.1.1 · Prototype</span></div>
       </div>
     </aside>
     <section class="main">
