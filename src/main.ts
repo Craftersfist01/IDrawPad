@@ -82,6 +82,9 @@ captureButton.addEventListener("click", async () => {
   try {
     const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
     originalCapture = snapshot.dataUrl;
+    selectingRegion = false;
+    selectionStart = null;
+    regionOverlay.hidden = true;
     captureImage.src = originalCapture;
     await captureImage.decode();
     captureImage.hidden = false;
