@@ -28,3 +28,5 @@
 .pairing-request button.reject{background:#34363d;color:#d0d1d5}
 .pairing-request button:disabled{opacity:.5}
 .connection-pill.pending{background:#493b24;color:#f0c77b}
+
+#start-server{cursor:pointer;color:#d9e3d1;border-color:#53654a}#start-server:hover{background:#30352e;color:#b9ed94}#start-server:disabled{cursor:wait;opacity:.65}
