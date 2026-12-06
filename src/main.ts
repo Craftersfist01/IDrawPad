@@ -54,6 +54,116 @@ const resetRegionButton = document.querySelector<HTMLButtonElement>("#reset-regi
 const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!;
 const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
 const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
+
+const rtcCanvas = document.createElement("canvas");
+rtcCanvas.width = 1280;
+rtcCanvas.height = 720;
+const rtcContext = rtcCanvas.getContext("2d", { alpha: false });
+let rtcPeer: RTCPeerConnection | null = null;
+let rtcSocket: WebSocket | null = null;
+let rtcStream: MediaStream | null = null;
+let rtcOfferStarted = false;
+
+function closeDesktopRtc() {
+  rtcSocket?.close();
+  rtcSocket = null;
+  rtcPeer?.close();
+  rtcPeer = null;
+  rtcStream?.getTracks().forEach((track) => track.stop());
+  rtcStream = null;
+  rtcOfferStarted = false;
+}
+
+function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
+  if (peer.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (peer.iceGatheringState === "complete") {
+        peer.removeEventListener("icegatheringstatechange", finish);
+        resolve();
+      }
+    };
+    peer.addEventListener("icegatheringstatechange", finish);
+    window.setTimeout(resolve, 8000);
+  });
+}
+
+async function startDesktopRtc(token: string) {
+  closeDesktopRtc();
+  if (!serverAddress) throw new Error("Lokale Serveradresse fehlt.");
+  const socketUrl = new URL(serverAddress);
+  socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
+  socketUrl.pathname = "/ws";
+  socketUrl.searchParams.set("token", token);
+  socketUrl.searchParams.set("role", "desktop");
+
+  const peer = new RTCPeerConnection({ iceServers: [] });
+  rtcPeer = peer;
+  rtcStream = rtcCanvas.captureStream(30);
+  for (const track of rtcStream.getTracks()) peer.addTrack(track, rtcStream);
+
+  peer.onconnectionstatechange = () => {
+    const label = document.querySelector<HTMLSpanElement>("#status-label");
+    if (peer.connectionState === "connected") {
+      if (label) label.textContent = "Tablet video connected";
+      notify("WebRTC-Livevideo ist verbunden.");
+    } else if (peer.connectionState === "failed" || peer.connectionState === "disconnected") {
+      if (label) label.textContent = "Video connection interrupted";
+    }
+  };
+
+  const socket = new WebSocket(socketUrl);
+  rtcSocket = socket;
+  socket.onmessage = async (event) => {
+    try {
+      const message = JSON.parse(String(event.data)) as { type?: string; role?: string; sdp?: string };
+      if (message.type === "peer-available" && message.role === "tablet" && !rtcOfferStarted) {
+        rtcOfferStarted = true;
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        await waitForIceGathering(peer);
+        if (socket.readyState === WebSocket.OPEN && peer.localDescription) {
+          socket.send(JSON.stringify({ type: "offer", sdp: peer.localDescription.sdp }));
+        }
+      } else if (message.type === "answer" && message.sdp) {
+        await peer.setRemoteDescription({ type: "answer", sdp: message.sdp });
+      }
+    } catch (error) {
+      notify("WebRTC-Signalisierung fehlgeschlagen: " + String(error));
+    }
+  };
+  socket.onopen = () => {
+    const label = document.querySelector<HTMLSpanElement>("#status-label");
+    if (label) label.textContent = "Waiting for tablet video";
+  };
+  socket.onerror = () => notify("WebSocket-Signalisierung konnte nicht geöffnet werden.");
+  socket.onclose = () => {
+    if (rtcSocket === socket) {
+      peer.close();
+      rtcPeer = null;
+      rtcStream?.getTracks().forEach((track) => track.stop());
+      rtcStream = null;
+      const label = document.querySelector<HTMLSpanElement>("#status-label");
+      if (label) label.textContent = "Not connected";
+    }
+  };
+}
+
+function updateRtcFrame(dataUrl: string) {
+  if (!rtcContext) return;
+  const image = new Image();
+  image.onload = () => {
+    const scale = Math.min(1, 1920 / image.naturalWidth, 1080 / image.naturalHeight);
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    if (rtcCanvas.width !== width || rtcCanvas.height !== height) {
+      rtcCanvas.width = width;
+      rtcCanvas.height = height;
+    }
+    rtcContext.drawImage(image, 0, 0, width, height);
+  };
+  image.src = dataUrl;
+}
 let originalCapture = "";
 let selectedRegion: { x: number; y: number; width: number; height: number } | null = null;
 let liveCapture = false;
@@ -78,6 +188,7 @@ function getImageContentRect(): DOMRect {
 }
 if ("__TAURI_INTERNALS__" in window) {
   void listen<CaptureFrameEvent>("capture-frame", ({ payload }) => {
+    updateRtcFrame(payload.dataUrl);
     captureImage.src = payload.dataUrl;
     captureImage.hidden = false;
     if (!hasLiveFrame) {
@@ -284,8 +395,9 @@ function renderPairingRequests(items: Array<{id:string;deviceName:string}>) {
     approve.addEventListener("click", async () => {
       approve.disabled = true;
       try {
-        await invoke("approve_pairing", { id: item.id });
-        notify(`${item.deviceName} gekoppelt.`);
+        const token = await invoke<string>("approve_pairing", { id: item.id });
+        await startDesktopRtc(token);
+        notify(`${item.deviceName} freigegeben. WebRTC wird aufgebaut.`);
         await refreshPairings();
       } catch (error) {
         notify(String(error));
@@ -352,6 +464,7 @@ serverButton.addEventListener("click", async () => {
       await refreshPairings();
       notify("Lokaler Verbindungsserver gestartet.");
     } else {
+      closeDesktopRtc();
       await invoke("stop_connection_server");
       serverRunning = false;
       if (pairingPoll) window.clearInterval(pairingPoll);
