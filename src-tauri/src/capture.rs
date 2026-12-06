@@ -21,6 +21,7 @@ use windows_capture::{
 static SNAPSHOT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CaptureSnapshot {
     pub data_url: String,
     pub width: u32,
