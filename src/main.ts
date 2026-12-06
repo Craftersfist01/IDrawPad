@@ -81,8 +81,13 @@ captureButton.addEventListener("click", async () => {
   captureHint.textContent = "Wähle jetzt einen Bildschirm oder ein Fenster aus.";
   try {
     const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
-    captureImage.src = snapshot.dataUrl;
+    originalCapture = snapshot.dataUrl;
+    captureImage.src = originalCapture;
+    await captureImage.decode();
     captureImage.hidden = false;
+    regionButton.hidden = false;
+    resetRegionButton.hidden = true;
+    regionButton.textContent = "Select region";
     captureHint.textContent = `Captured at ${snapshot.width} × ${snapshot.height} px · Windows Graphics Capture`;
     notify("Bildschirm erfolgreich aufgenommen.");
   } catch (error) {
@@ -119,7 +124,7 @@ resetRegionButton.addEventListener("click", () => {
 
 regionOverlay.addEventListener("pointerdown", (event) => {
   if (!selectingRegion) return;
-  const bounds = captureImage.getBoundingClientRect();
+  const bounds = getImageContentRect();
   const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
   const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
   selectionStart = { x, y };
@@ -157,7 +162,7 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     return;
   }
 
-  const imageBounds = captureImage.getBoundingClientRect();
+  const imageBounds = getImageContentRect();
   const scaleX = captureImage.naturalWidth / imageBounds.width;
   const scaleY = captureImage.naturalHeight / imageBounds.height;
   const sourceX = Math.round((left - imageBounds.left) * scaleX);
