@@ -245,7 +245,7 @@ fn resolve_capture_target(
             normalized_name(&device),
             if index > 0 { format!("display{index}") } else { String::new() },
         ];
-        if candidates.iter().any(|candidate| {
+        if !display_key.is_empty() && candidates.iter().any(|candidate| {
             !candidate.is_empty() && (display_key.contains(candidate) || candidate.contains(&display_key))
         }) {
             named_monitor_matches.push((score, monitor));
@@ -376,7 +376,6 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
         return Err("Das ausgewählte Aufnahmeziel hat keine gültige Größe.".into());
     }
     let target = resolve_capture_target(&item, width, height)?;
-    crate::input::set_target(target)?;
 
     let stop = Arc::new(AtomicBool::new(false));
     {
@@ -390,6 +389,12 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
             height,
             region: None,
         });
+    }
+    if let Err(error) = crate::input::set_target(target) {
+        if let Ok(mut active) = ACTIVE_CAPTURE.lock() {
+            *active = None;
+        }
+        return Err(error);
     }
 
     let flags = StreamFlags {
