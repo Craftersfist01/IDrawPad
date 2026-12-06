@@ -26,7 +26,7 @@ use windows_capture::{
 
 static SNAPSHOT_ID: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureRegion {
     pub x: u32,
