@@ -1,5 +1,6 @@
 #[cfg(target_os = "windows")]
 mod capture;
+mod connection;
 
 #[cfg(target_os = "windows")]
 use capture::{
@@ -30,14 +31,45 @@ fn set_capture_region() -> Result<(), String> {
     Err("Die Bildschirmaufnahme ist derzeit nur unter Windows verfügbar.".into())
 }
 
+#[tauri::command]
+fn start_connection_server(server: tauri::State<'_, connection::ConnectionServer>) -> Result<connection::ServerInfo, String> {
+    connection::start(&server)
+}
+
+#[tauri::command]
+fn stop_connection_server(server: tauri::State<'_, connection::ConnectionServer>) -> Result<(), String> {
+    connection::stop(&server)
+}
+
+#[tauri::command]
+fn get_pending_pairings(server: tauri::State<'_, connection::ConnectionServer>) -> Result<Vec<connection::PendingPairing>, String> {
+    connection::pending(&server)
+}
+
+#[tauri::command]
+fn approve_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: String) -> Result<(), String> {
+    connection::approve(&server, id)
+}
+
+#[tauri::command]
+fn reject_pairing(server: tauri::State<'_, connection::ConnectionServer>, id: String) -> Result<(), String> {
+    connection::reject(&server, id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(connection::ConnectionServer::default())
         .invoke_handler(tauri::generate_handler![
             capture_snapshot,
             start_live_capture,
             stop_live_capture,
-            set_capture_region
+            set_capture_region,
+            start_connection_server,
+            stop_connection_server,
+            get_pending_pairings,
+            approve_pairing,
+            reject_pairing
         ])
         .run(tauri::generate_context!())
         .expect("error while running IDrawPad");
