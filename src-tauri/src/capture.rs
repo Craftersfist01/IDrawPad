@@ -261,7 +261,9 @@ fn resolve_capture_target(
             return Err(format!("Der Monitor „{display_name}“ ist nicht eindeutig zuordenbar."));
         }
         Some(named_monitor_matches[0].1)
-    } else if monitor_matches.len() == 1 {
+    } else if monitor_matches.len() == 1
+        && (display_key.starts_with("display") || display_key.starts_with("monitor") || display_key.starts_with("screen"))
+    {
         Some(monitor_matches[0].1)
     } else {
         None
