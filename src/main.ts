@@ -112,9 +112,9 @@ async function startDesktopRtc(token: string) {
       const input = JSON.parse(String(event.data)) as { phase: string; x: number; y: number; pressure: number };
       if (!["down", "move", "up", "cancel"].includes(input.phase)) return;
       const mappedInput = { ...input };
-      if (selectedRegion && sourceCaptureWidth > 0 && sourceCaptureHeight > 0) {
-        mappedInput.x = (selectedRegion.x + input.x * selectedRegion.width) / sourceCaptureWidth;
-        mappedInput.y = (selectedRegion.y + input.y * selectedRegion.height) / sourceCaptureHeight;
+      if (selectedRegion && sourceCaptureWidth > 1 && sourceCaptureHeight > 1) {
+        mappedInput.x = (selectedRegion.x + input.x * Math.max(0, selectedRegion.width - 1)) / (sourceCaptureWidth - 1);
+        mappedInput.y = (selectedRegion.y + input.y * Math.max(0, selectedRegion.height - 1)) / (sourceCaptureHeight - 1);
       }
       void invoke("inject_pointer", { input: mappedInput }).catch((error) => notify("Windows-Eingabe fehlgeschlagen: " + String(error)));
     } catch (error) {
