@@ -5,6 +5,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{SinkExt, StreamExt};
 use rand::{distributions::Alphanumeric, Rng};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -370,12 +371,13 @@ async fn handle_socket(mut socket: WebSocket, token: String, role: String, peer_
         }
     }
 
+    let (mut sender, mut receiver) = socket.split();
     loop {
         tokio::select! {
-            incoming = socket.recv() => {
+            incoming = receiver.next() => {
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
-                        if text.len() > 65_536 { let _ = socket.send(Message::Close(None)).await; break; }
+                        if text.len() > 65_536 { let _ = sender.send(Message::Close(None)).await; break; }
                         let parsed: serde_json::Value = match serde_json::from_str(text.as_str()) {
                             Ok(value) => value,
                             Err(_) => continue,
@@ -389,14 +391,14 @@ async fn handle_socket(mut socket: WebSocket, token: String, role: String, peer_
                             }
                         }
                     }
-                    Some(Ok(Message::Ping(data))) => { if socket.send(Message::Pong(data)).await.is_err() { break; } }
+                    Some(Ok(Message::Ping(data))) => { if sender.send(Message::Pong(data)).await.is_err() { break; } }
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                     _ => {}
                 }
             }
             outgoing = rx.recv() => {
                 match outgoing {
-                    Some(text) => if socket.send(Message::Text(text.into())).await.is_err() { break; },
+                    Some(text) => if sender.send(Message::Text(text.into())).await.is_err() { break; },
                     None => break,
                 }
             }
