@@ -65,10 +65,8 @@ fn current_target_bounds() -> Result<(i32, i32, u32, u32), String> {
     }
 
     if let Some(raw) = target.monitor_handle {
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         let ok = unsafe { GetMonitorInfoW(HMONITOR(raw as *mut c_void), &mut info).as_bool() };
         if !ok {
             return Err("Position des ausgewählten Monitors konnte nicht gelesen werden.".into());
