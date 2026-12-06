@@ -32,6 +32,7 @@ pub struct InputTarget {
     pub width: u32,
     pub height: u32,
     pub window_handle: Option<usize>,
+    pub window_process_id: Option<u32>,
     pub monitor_handle: Option<usize>,
 }
 
@@ -58,6 +59,9 @@ fn current_target_bounds() -> Result<(i32, i32, u32, u32), String> {
 
     if let Some(raw) = target.window_handle {
         let window = Window::from_raw_hwnd(raw as *mut c_void);
+        if !window.is_valid() || Some(window.process_id().map_err(|error| format!("Fensterprozess konnte nicht geprüft werden: {error}"))?) != target.window_process_id {
+            return Err("Das ausgewählte Fenster wurde geschlossen oder durch ein anderes Fenster ersetzt.".into());
+        }
         let rect = window.rect().map_err(|error| format!("Fensterposition konnte nicht gelesen werden: {error}"))?;
         let width = (rect.right - rect.left).max(1) as u32;
         let height = (rect.bottom - rect.top).max(1) as u32;
