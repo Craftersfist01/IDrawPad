@@ -137,7 +137,7 @@ regionOverlay.addEventListener("pointerdown", (event) => {
 
 regionOverlay.addEventListener("pointermove", (event) => {
   if (!selectingRegion || !selectionStart) return;
-  const bounds = captureImage.getBoundingClientRect();
+  const bounds = getImageContentRect();
   const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
   const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
   const stage = captureStage.getBoundingClientRect();
@@ -149,7 +149,7 @@ regionOverlay.addEventListener("pointermove", (event) => {
 
 regionOverlay.addEventListener("pointerup", async (event) => {
   if (!selectingRegion || !selectionStart) return;
-  const bounds = captureImage.getBoundingClientRect();
+  const bounds = getImageContentRect();
   const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
   const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
   const left = Math.min(selectionStart.x, x);
