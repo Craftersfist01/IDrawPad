@@ -254,7 +254,7 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     }
     let (left, top, width, height) = match current_target_bounds() {
         Ok(bounds) => bounds,
-        Err(error) if input.phase == "up" || input.phase == "cancel" => {
+        Err(_) if input.phase == "up" || input.phase == "cancel" => {
             // Always release contact even if the selected window/monitor vanished mid-stroke.
             release();
             return Ok(());
