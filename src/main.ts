@@ -52,6 +52,7 @@ const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!
 const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
 const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
 let originalCapture = "";
+let selectedRegion: { x: number; y: number; width: number; height: number } | null = null;
 let selectingRegion = false;
 let selectionStart: { x: number; y: number } | null = null;
 
@@ -77,11 +78,12 @@ captureButton.addEventListener("click", async () => {
   }
 
   captureButton.disabled = true;
-  captureButton.innerHTML = "<span>…</span> Opening Windows picker";
-  captureHint.textContent = "Wähle jetzt einen Bildschirm oder ein Fenster aus.";
+  captureButton.innerHTML = "<span>…</span> Windows-Auswahl wird geöffnet";
+  captureHint.textContent = "Wähle im Windows-Dialog einen vollständigen Bildschirm oder ein einzelnes Fenster aus.";
   try {
     const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
     originalCapture = snapshot.dataUrl;
+    selectedRegion = null;
     selectingRegion = false;
     selectionStart = null;
     regionOverlay.hidden = true;
@@ -91,7 +93,8 @@ captureButton.addEventListener("click", async () => {
     regionButton.hidden = false;
     resetRegionButton.hidden = true;
     regionButton.textContent = "Select region";
-    captureHint.textContent = `Captured at ${snapshot.width} × ${snapshot.height} px · Windows Graphics Capture`;
+    captureHint.textContent = `Quelle aufgenommen: ${snapshot.width} × ${snapshot.height} px · Bildschirm oder Fenster`;
+    captureButton.innerHTML = "<span>＋</span> Andere Quelle auswählen";
     notify("Bildschirm erfolgreich aufgenommen.");
   } catch (error) {
     const message = String(error);
@@ -103,13 +106,19 @@ captureButton.addEventListener("click", async () => {
     }
   } finally {
     captureButton.disabled = false;
-    captureButton.innerHTML = "<span>＋</span> Choose screen or window";
+    captureButton.innerHTML = originalCapture ? "<span>＋</span> Andere Quelle auswählen" : "<span>＋</span> Bildschirm oder Fenster auswählen";
   }
 });
 
-regionButton.addEventListener("click", () => {
+regionButton.addEventListener("click", async () => {
   if (!originalCapture) return;
   selectingRegion = !selectingRegion;
+  if (selectingRegion) {
+    captureImage.src = originalCapture;
+    await captureImage.decode();
+    selectedRegion = null;
+    resetRegionButton.hidden = true;
+  }
   regionOverlay.hidden = !selectingRegion;
   regionButton.textContent = selectingRegion ? "Cancel selection" : "Select region";
   captureHint.textContent = selectingRegion
@@ -122,7 +131,11 @@ resetRegionButton.addEventListener("click", () => {
   if (!originalCapture) return;
   captureImage.src = originalCapture;
   resetRegionButton.hidden = true;
-  captureHint.textContent = "Originalaufnahme wiederhergestellt.";
+  selectedRegion = null;
+  selectingRegion = false;
+  regionOverlay.hidden = true;
+  regionButton.textContent = "Bereich ausschneiden";
+  captureHint.textContent = "Gesamte Bildschirm- oder Fensteraufnahme wiederhergestellt.";
 });
 
 regionOverlay.addEventListener("pointerdown", (event) => {
@@ -170,8 +183,8 @@ regionOverlay.addEventListener("pointerup", async (event) => {
   const scaleY = captureImage.naturalHeight / imageBounds.height;
   const sourceX = Math.round((left - imageBounds.left) * scaleX);
   const sourceY = Math.round((top - imageBounds.top) * scaleY);
-  const sourceWidth = Math.max(1, Math.round(width * scaleX));
-  const sourceHeight = Math.max(1, Math.round(height * scaleY));
+  const sourceWidth = Math.max(1, Math.min((captureImage.naturalWidth - sourceX), Math.round(width * scaleX)));
+  const sourceHeight = Math.max(1, Math.min((captureImage.naturalHeight - sourceY), Math.round(height * scaleY)));
   const bitmap = new Image();
   bitmap.src = originalCapture;
   try {
@@ -183,12 +196,13 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas ist nicht verfügbar.");
     context.drawImage(bitmap, sourceX, sourceY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    selectedRegion = { x: sourceX, y: sourceY, width: canvas.width, height: canvas.height };
     captureImage.src = canvas.toDataURL("image/png");
     selectingRegion = false;
     regionOverlay.hidden = true;
     regionButton.textContent = "Select region";
     resetRegionButton.hidden = false;
-    captureHint.textContent = `Ausgewählter Bereich: ${canvas.width} × ${canvas.height} px`;
+    captureHint.textContent = `Aktiver Ausschnitt: ${canvas.width} × ${canvas.height} px (Position ${sourceX}, ${sourceY})`;
   } catch (error) {
     notify(String(error));
   }
