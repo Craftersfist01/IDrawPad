@@ -6,13 +6,15 @@ use std::{
         Mutex,
     },
 };
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+use windows_capture::window::Window;
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT, MOUSEEVENTF_ABSOLUTE,
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE,
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK,
     },
     WindowsAndMessaging::{
-        GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+        GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     },
 };
 
@@ -21,6 +23,62 @@ static ACTIVE_BACKEND: AtomicU8 = AtomicU8::new(0);
 static PEN_FRAME: AtomicU32 = AtomicU32::new(1);
 static PEN_DEVICE: Mutex<Option<usize>> = Mutex::new(None);
 static LAST_POINT: Mutex<(i32, i32)> = Mutex::new((0, 0));
+static ACTIVE_TARGET: Mutex<Option<InputTarget>> = Mutex::new(None);
+
+#[derive(Clone, Copy, Debug)]
+pub struct InputTarget {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    pub window_handle: Option<usize>,
+    pub monitor_handle: Option<usize>,
+}
+
+pub fn set_target(target: InputTarget) -> Result<(), String> {
+    if target.width == 0 || target.height == 0 {
+        return Err("Das Aufnahmeziel hat keine gültige Größe.".into());
+    }
+    *ACTIVE_TARGET.lock().map_err(|_| "Input target lock poisoned")? = Some(target);
+    Ok(())
+}
+
+pub fn clear_target() {
+    if let Ok(mut target) = ACTIVE_TARGET.lock() {
+        *target = None;
+    }
+    release();
+}
+
+fn current_target_bounds() -> Result<(i32, i32, u32, u32), String> {
+    let target = ACTIVE_TARGET
+        .lock()
+        .map_err(|_| "Input target lock poisoned")?
+        .ok_or_else(|| "Kein eindeutig zugeordnetes Bildschirmziel. Stifteingabe wurde gesperrt.".to_string())?;
+
+    if let Some(raw) = target.window_handle {
+        let window = Window::from_raw_hwnd(raw as *mut c_void);
+        let rect = window.rect().map_err(|error| format!("Fensterposition konnte nicht gelesen werden: {error}"))?;
+        let width = (rect.right - rect.left).max(1) as u32;
+        let height = (rect.bottom - rect.top).max(1) as u32;
+        return Ok((rect.left, rect.top, width, height));
+    }
+
+    if let Some(raw) = target.monitor_handle {
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe { GetMonitorInfoW(HMONITOR(raw as *mut c_void), &mut info).as_bool() };
+        if !ok {
+            return Err("Position des ausgewählten Monitors konnte nicht gelesen werden.".into());
+        }
+        let rect = info.rcMonitor;
+        return Ok((rect.left, rect.top, (rect.right - rect.left).max(1) as u32, (rect.bottom - rect.top).max(1) as u32));
+    }
+
+    Ok((target.left, target.top, target.width, target.height))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,13 +231,16 @@ pub fn inject(input: PointerInput) -> Result<(), String> {
     }
     let x = input.x.clamp(0.0, 1.0);
     let y = input.y.clamp(0.0, 1.0);
-    let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1);
-    let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1);
-    let px = (x * (width - 1) as f64).round() as i32;
-    let py = (y * (height - 1) as f64).round() as i32;
-    let dx = (x * 65_535.0).round() as i32;
-    let dy = (y * 65_535.0).round() as i32;
-    let base = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+    let (left, top, width, height) = current_target_bounds()?;
+    let px = left.saturating_add((x * width.saturating_sub(1) as f64).round() as i32);
+    let py = top.saturating_add((y * height.saturating_sub(1) as f64).round() as i32);
+    let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let virtual_width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
+    let virtual_height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
+    let dx = (((px - virtual_left) as f64 / (virtual_width - 1).max(1) as f64) * 65_535.0).round().clamp(0.0, 65_535.0) as i32;
+    let dy = (((py - virtual_top) as f64 / (virtual_height - 1).max(1) as f64) * 65_535.0).round().clamp(0.0, 65_535.0) as i32;
+    let base = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
 
     match input.phase.as_str() {
         "down" => {
