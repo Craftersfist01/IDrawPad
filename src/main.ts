@@ -52,7 +52,6 @@ const regionOverlay = document.querySelector<HTMLDivElement>("#region-overlay")!
 const regionRect = document.querySelector<HTMLDivElement>("#region-rect")!;
 const captureStage = document.querySelector<HTMLDivElement>("#capture-stage")!;
 let originalCapture = "";
-let selectedRegion: { x: number; y: number; width: number; height: number } | null = null;
 let selectingRegion = false;
 let selectionStart: { x: number; y: number } | null = null;
 
@@ -83,7 +82,6 @@ captureButton.addEventListener("click", async () => {
   try {
     const snapshot = await invoke<CaptureSnapshot>("capture_snapshot");
     originalCapture = snapshot.dataUrl;
-    selectedRegion = null;
     selectingRegion = false;
     selectionStart = null;
     regionOverlay.hidden = true;
@@ -92,7 +90,8 @@ captureButton.addEventListener("click", async () => {
     captureImage.hidden = false;
     regionButton.hidden = false;
     resetRegionButton.hidden = true;
-    regionButton.textContent = "Select region";
+    regionButton.textContent = "Bereich ausschneiden";
+    delete captureStage.dataset.region;
     captureHint.textContent = `Quelle aufgenommen: ${snapshot.width} × ${snapshot.height} px · Bildschirm oder Fenster`;
     captureButton.innerHTML = "<span>＋</span> Andere Quelle auswählen";
     notify("Bildschirm erfolgreich aufgenommen.");
@@ -116,11 +115,10 @@ regionButton.addEventListener("click", async () => {
   if (selectingRegion) {
     captureImage.src = originalCapture;
     await captureImage.decode();
-    selectedRegion = null;
-    resetRegionButton.hidden = true;
+      resetRegionButton.hidden = true;
   }
   regionOverlay.hidden = !selectingRegion;
-  regionButton.textContent = selectingRegion ? "Cancel selection" : "Select region";
+  regionButton.textContent = selectingRegion ? "Auswahl abbrechen" : "Bereich ausschneiden";
   captureHint.textContent = selectingRegion
     ? "Ziehe mit der Maus einen Rahmen auf dem Bild."
     : "Bereichsauswahl beendet.";
@@ -130,6 +128,7 @@ regionButton.addEventListener("click", async () => {
 resetRegionButton.addEventListener("click", () => {
   if (!originalCapture) return;
   captureImage.src = originalCapture;
+  delete captureStage.dataset.region;
   resetRegionButton.hidden = true;
   selectedRegion = null;
   selectingRegion = false;
@@ -196,7 +195,7 @@ regionOverlay.addEventListener("pointerup", async (event) => {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas ist nicht verfügbar.");
     context.drawImage(bitmap, sourceX, sourceY, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-    selectedRegion = { x: sourceX, y: sourceY, width: canvas.width, height: canvas.height };
+    captureStage.dataset.region = `${sourceX},${sourceY},${canvas.width},${canvas.height}`;
     captureImage.src = canvas.toDataURL("image/png");
     selectingRegion = false;
     regionOverlay.hidden = true;
