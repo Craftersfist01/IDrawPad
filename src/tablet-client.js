@@ -92,7 +92,8 @@ function metrics() {
 }
 function stopActive(phase, e) {
   if (activePointerId === null) return;
-  sendInput(phase, lastActiveSample || e); activePointerId = null; penInContact = false; lastActiveSample = null; lastPoint = null; scheduleGhostClear();
+  const endEvent = e.pointerId === activePointerId ? e : (lastActiveSample || e);
+  sendInput(phase, endEvent); activePointerId = null; penInContact = false; lastActiveSample = null; lastPoint = null; scheduleGhostClear();
 }
 canvas.addEventListener("pointerdown", e => {
   e.preventDefault();
