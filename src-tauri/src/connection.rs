@@ -241,7 +241,7 @@ body.streaming{display:block;padding:0}body.streaming #screen,body.streaming #in
 const state=document.querySelector('#state'),code=document.querySelector('#code'),button=document.querySelector('#connect'),video=document.querySelector('#screen'),streamStatus=document.querySelector('#stream-status'),canvas=document.querySelector('#input-canvas'),ctx=canvas.getContext('2d');
 let poll=null,signal=null,peer=null,inputChannel=null,active=false,gestureStart=null;
 const pointers=new Map();
-let transform={x:0,y:0,scale:1,rotation:0},lastPoint=null,clearTimer=0,frameFallback=0;
+let transform={x:0,y:0,scale:1,rotation:0},lastPoint=null,clearTimer=0,frameFallback=0,ghostGeneration=0;
 function resize(){const dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(innerWidth*dpr);canvas.height=Math.round(innerHeight*dpr);canvas.style.width='100vw';canvas.style.height='100dvh';ctx.setTransform(dpr,0,0,dpr,0,0);}
 function setStatus(message){streamStatus.textContent=message;}
 function showStream(message){document.body.classList.add('streaming');setStatus(message);}
@@ -253,12 +253,12 @@ function mapPoint(clientX,clientY){
  return {x:Math.max(0,Math.min(1,(x-left)/w)),y:Math.max(0,Math.min(1,(y-top)/h))};
 }
 function drawGhost(event){const x=event.clientX,y=event.clientY,p=Math.max(.15,event.pressure||.5);if(!lastPoint){lastPoint={x,y};ctx.beginPath();ctx.arc(x,y,1.5+p*2,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,.82)';ctx.fill();return;}ctx.beginPath();ctx.moveTo(lastPoint.x,lastPoint.y);ctx.lineTo(x,y);ctx.strokeStyle='rgba(255,255,255,.82)';ctx.lineWidth=1.5+p*3.5;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();lastPoint={x,y};}
-function scheduleGhostClear(){clearTimeout(clearTimer);clearTimer=setTimeout(()=>{let cleared=false;const clear=()=>{if(cleared)return;cleared=true;clearTimeout(frameFallback);ctx.clearRect(0,0,innerWidth,innerHeight);};frameFallback=setTimeout(clear,900);if(typeof video.requestVideoFrameCallback==='function')video.requestVideoFrameCallback(()=>clear());else setTimeout(clear,250);},180);}
+function scheduleGhostClear(){const generation=++ghostGeneration;clearTimeout(clearTimer);clearTimeout(frameFallback);clearTimer=setTimeout(()=>{let cleared=false;const clear=()=>{if(cleared||generation!==ghostGeneration)return;cleared=true;clearTimeout(frameFallback);ctx.clearRect(0,0,innerWidth,innerHeight);};frameFallback=setTimeout(clear,900);if(typeof video.requestVideoFrameCallback==='function')video.requestVideoFrameCallback(()=>clear());else setTimeout(clear,250);},180);}
 function metrics(){const a=[...pointers.values()];if(a.length<2)return null;const dx=a[1].x-a[0].x,dy=a[1].y-a[0].y;return {distance:Math.hypot(dx,dy),angle:Math.atan2(dy,dx),cx:(a[0].x+a[1].x)/2,cy:(a[0].y+a[1].y)/2};}
 function applyTransform(){document.documentElement.style.setProperty('--pan-x',transform.x+'px');document.documentElement.style.setProperty('--pan-y',transform.y+'px');document.documentElement.style.setProperty('--zoom',String(transform.scale));document.documentElement.style.setProperty('--rotation',transform.rotation+'rad');}
 canvas.addEventListener('pointerdown',e=>{
  e.preventDefault();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(pointers.size===1){clearTimeout(clearTimer);active=true;lastPoint=null;sendInput('down',e);drawGhost(e);}
+ if(pointers.size===1){ghostGeneration++;clearTimeout(clearTimer);clearTimeout(frameFallback);active=true;lastPoint=null;sendInput('down',e);drawGhost(e);}
  else if(pointers.size===2){if(active){sendInput('up',e);active=false;scheduleGhostClear();}const m=metrics();if(m)gestureStart={...m,transform:{...transform}};}
 });
 canvas.addEventListener('pointermove',e=>{
