@@ -245,6 +245,8 @@ fn resolve_capture_target(
             normalized_name(&friendly),
             normalized_name(&device),
             if index > 0 { format!("display{index}") } else { String::new() },
+            if index > 0 { format!("monitor{index}") } else { String::new() },
+            if index > 0 { format!("screen{index}") } else { String::new() },
         ];
         if !display_key.is_empty() && candidates.iter().any(|candidate| {
             !candidate.is_empty() && (display_key.contains(candidate) || candidate.contains(&display_key))
