@@ -427,8 +427,8 @@ pub fn start_live_capture(app: AppHandle) -> Result<(), String> {
     let stop = Arc::new(AtomicBool::new(false));
     {
         let mut active = ACTIVE_CAPTURE.lock().map_err(|_| "Capture state lock poisoned")?;
-        if active.as_ref().is_some_and(|session| !session.stop.load(Ordering::Relaxed)) {
-            return Err("Es läuft bereits eine Bildschirmaufnahme.".into());
+        if active.is_some() {
+            return Err("Eine Bildschirmaufnahme oder Windows-Auswahl ist noch aktiv.".into());
         }
         *active = Some(ActiveCapture {
             stop: stop.clone(),
