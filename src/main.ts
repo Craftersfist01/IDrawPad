@@ -65,6 +65,8 @@ let rtcStream: MediaStream | null = null;
 let rtcInputChannel: RTCDataChannel | null = null;
 let rtcOfferStarted = false;
 let rtcFramePending = false;
+let inputQueue: Promise<void> = Promise.resolve();
+let lastInputErrorAt = 0;
 let sourceCaptureWidth = 0;
 let sourceCaptureHeight = 0;
 
@@ -108,20 +110,38 @@ async function startDesktopRtc(token: string) {
   rtcPeer = peer;
   rtcInputChannel = peer.createDataChannel("input", { ordered: true });
   rtcInputChannel.onmessage = (event) => {
-    try {
-      const input = JSON.parse(String(event.data)) as { phase: string; x: number; y: number; pressure: number };
-      if (!["down", "move", "up", "cancel"].includes(input.phase)) return;
-      const mappedInput = { ...input };
-      if (selectedRegion && sourceCaptureWidth > 1 && sourceCaptureHeight > 1) {
-        mappedInput.x = (selectedRegion.x + input.x * Math.max(0, selectedRegion.width - 1)) / (sourceCaptureWidth - 1);
-        mappedInput.y = (selectedRegion.y + input.y * Math.max(0, selectedRegion.height - 1)) / (sourceCaptureHeight - 1);
+    // Tauri commands are asynchronous. Serialize them so an up/cancel can never
+    // overtake earlier move events and leave a mouse or pen button held down.
+    inputQueue = inputQueue.then(async () => {
+      try {
+        const input = JSON.parse(String(event.data)) as {
+          phase: string; x: number; y: number; pressure: number;
+          tiltX?: number; tiltY?: number; rotation?: number; eraser?: boolean; barrel?: boolean;
+          pointerType?: string;
+        };
+        if (!["down", "move", "up", "cancel"].includes(input.phase)) return;
+        if (![input.x, input.y, input.pressure].every(Number.isFinite)) return;
+        const mappedInput = { ...input };
+        if (selectedRegion && sourceCaptureWidth > 1 && sourceCaptureHeight > 1) {
+          mappedInput.x = (selectedRegion.x + input.x * Math.max(0, selectedRegion.width - 1)) / (sourceCaptureWidth - 1);
+          mappedInput.y = (selectedRegion.y + input.y * Math.max(0, selectedRegion.height - 1)) / (sourceCaptureHeight - 1);
+        }
+        await invoke("inject_pointer", { input: mappedInput });
+      } catch (error) {
+        const now = Date.now();
+        if (now - lastInputErrorAt > 1200) {
+          lastInputErrorAt = now;
+          notify("Windows-Stifteingabe fehlgeschlagen: " + String(error));
+        }
       }
-      void invoke("inject_pointer", { input: mappedInput }).catch((error) => notify("Windows-Eingabe fehlgeschlagen: " + String(error)));
-    } catch (error) {
-      notify("Ungültige Eingabedaten empfangen: " + String(error));
-    }
+    });
+  };
+  rtcInputChannel.onopen = () => {
+    const label = document.querySelector<HTMLSpanElement>("#status-label");
+    if (label) label.textContent = "Tablet video + stylus input connected";
   };
   rtcInputChannel.onclose = () => {
+    inputQueue = Promise.resolve();
     void invoke("release_pointer").catch(() => undefined);
   };
   rtcStream = rtcCanvas.captureStream(30);
