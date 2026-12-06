@@ -4,7 +4,7 @@
 
 ## Status
 
-Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, session-scoped tokens, and an authenticated WebSocket signaling relay. The desktop converts the live capture preview into a browser MediaStream and negotiates a direct WebRTC video track with the tablet. Signaling and ICE gathering are local-network only; no STUN/TURN relay or cloud service is configured. The tablet now sends pointer events through a WebRTC data channel. Windows injects pressure-aware synthetic pen events where supported and falls back to SendInput mouse events otherwise. The tablet includes a local ghost-stroke preview and two-finger pan/zoom/rotation; the preview currently fades after input rather than reconciling pixel-by-pixel with the desktop stream.
+Early prototype. The Windows desktop app includes a native Windows Graphics Capture picker, continuous frame capture (up to 30 FPS), JPEG preview events, start/stop controls, and native rectangular cropping. It also includes a local LAN pairing server with a temporary six-digit code, explicit desktop approval, session-scoped tokens, and an authenticated WebSocket signaling relay. The desktop converts the live capture preview into a browser MediaStream and negotiates a direct WebRTC video track with the tablet. Signaling and ICE gathering are local-network only; no STUN/TURN relay or cloud service is configured. The tablet sends ordered pointer events through a dedicated WebRTC data channel. Apple Pencil/stylus pressure, tilt, barrel-button state, rotation and eraser state are forwarded to Windows synthetic pen input where supported; a SendInput mouse fallback is used on systems where synthetic pen injection is unavailable (without pressure/tilt/eraser semantics). Coalesced pointer samples are forwarded, touch palms are ignored while the pen is in contact, and contact is released on cancellation, focus loss or connection teardown. The tablet includes an immediate ghost-stroke preview and two-finger pan/zoom/rotation. Ghost strokes are cleared after the desktop video responds; pixel-perfect reconciliation is still planned.
 
 ## Product decisions
 
@@ -14,6 +14,9 @@ Early prototype. The Windows desktop app includes a native Windows Graphics Capt
 - Tablet is a full-screen browser client with no toolbars.
 - Live desktop video and tablet pointer input use separate WebRTC media/data channels.
 - The tablet renders an immediate high-contrast ghost stroke and clears it after a subsequent desktop video frame; pixel-level reconciliation is still planned.
+- Stylus pressure, tilt X/Y, barrel button, rotation and eraser metadata are passed to Windows synthetic pointer input where supported.
+- Coalesced stylus samples are forwarded in order; touch input is ignored while a pen is actively contacting the tablet.
+- The tablet client is served as a separate JavaScript asset at `/tablet.js` to keep the pairing page maintainable.
 - One pointer draws. Two pointers pan, pinch-zoom and rotate.
 - No cloud account or remote relay is planned. Pairing is local-network only.
 
